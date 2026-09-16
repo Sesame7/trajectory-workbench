@@ -153,7 +153,7 @@ def trajectory_figure(
     figure.update_layout(
         template="plotly_white",
         height=560,
-        margin={"l": 20, "r": 20, "t": 55, "b": 20},
+        margin={"l": 20, "r": 20, "t": 32, "b": 20},
         xaxis={"title": "X (m)", "constrain": "domain", "gridcolor": "#E6EAF0"},
         yaxis={
             "title": "Y (m)",
@@ -162,7 +162,7 @@ def trajectory_figure(
             "constrain": "domain",
             "gridcolor": "#E6EAF0",
         },
-        legend={"orientation": "h", "y": 1.03, "x": 0},
+        legend={"orientation": "h", "y": 1.02, "x": 0},
         hovermode="closest",
         dragmode="pan",
         font={"color": DARK, "size": 12},

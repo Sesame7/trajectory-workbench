@@ -18,6 +18,24 @@ ALGORITHMS = {
     "Coverage planning": "Lawn-mower polygon coverage",
 }
 
+# Streamlit provides container gaps, but no padding or metric typography controls.
+LAYOUT_CSS = """
+<style>
+[data-testid="stMainBlockContainer"] { padding-top: 1.5rem; }
+[data-testid="stMainBlockContainer"] h1 { padding: 0 0 0.25rem; }
+[data-testid="stSidebarHeader"] { height: 2.75rem; margin-bottom: 0; }
+.st-key-controls h2 { padding: 0.25rem 0 0.5rem; }
+.st-key-controls h3 { padding: 0.5rem 0 0.25rem; }
+.st-key-metrics h3 { font-size: 1rem; padding: 0; }
+.st-key-metrics [data-testid="stMetricValue"] {
+    font-size: 1.125rem;
+    line-height: 1.4;
+    padding-bottom: 0;
+}
+.st-key-metrics [data-testid="stMetricLabel"] p { white-space: normal; }
+</style>
+"""
+
 
 def reset() -> None:
     st.session_state.clear()
@@ -37,9 +55,10 @@ def dataset_changed() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="Trajectory Workbench", layout="wide")
-    with st.sidebar:
+    st.html(LAYOUT_CSS)
+    with st.sidebar, st.container(key="controls", gap="xsmall"):
         st.header("Controls")
-        st.subheader("Dataset")
+        st.subheader("Data")
         dataset = st.selectbox(
             "Synthetic dataset",
             [*TRACK_DATASETS, *AREA_DATASETS],
@@ -55,14 +74,13 @@ def main() -> None:
             noise = st.slider("Measurement noise std (m)", 0.0, 8.0, step=0.1, key="noise_std")
             seed = st.number_input("Random seed", 0, 2**32 - 1, 7, 1, key="seed")
             dataset_params = {"points": points, "noise_std": noise, "seed": seed}
-        st.subheader("Function")
+        st.subheader("Analysis")
         functions = ["Coverage planning"] if is_area else list(ALGORITHMS)[:3]
         default_function = "Filtering" if dataset == "Noisy constant velocity" else "Simplification"
         st.session_state.setdefault(
             "function", "Coverage planning" if is_area else default_function
         )
         function = st.selectbox("Function", functions, key="function")
-        st.subheader("Algorithm")
         st.selectbox("Algorithm", [ALGORITHMS[function]], disabled=True)
         st.subheader("Parameters")
         params = {}
@@ -131,25 +149,28 @@ def main() -> None:
         else None
     )
 
-    st.title("Trajectory Workbench")
-    st.caption(f"V0.1 · {dataset} · {ALGORITHMS[function]} · Cartesian XY in metres")
-    st.plotly_chart(
-        trajectory_figure(track, area=area, result=result, function=function),
-        width="stretch",
-        config={"scrollZoom": True, "displaylogo": False},
-        key="trajectory_canvas",
-    )
+    with st.container(gap="xsmall"):
+        st.title("Trajectory Workbench")
+        st.caption(f"V0.1 · {dataset} · {ALGORITHMS[function]} · Cartesian XY in metres")
+        st.plotly_chart(
+            trajectory_figure(track, area=area, result=result, function=function),
+            width="stretch",
+            config={"scrollZoom": True, "displaylogo": False},
+            key="trajectory_canvas",
+        )
     if result is None:
         st.info("Preview · Select parameters and press Run to compute results.")
     else:
-        st.subheader("Metrics")
-        metrics = list(result.metrics.items())
-        for offset in range(0, len(metrics), 4):
-            group = metrics[offset : offset + 4]
-            for column, (label, value) in zip(st.columns(len(group)), group, strict=True):
-                column.metric(label, f"{value:,.2f}" if isinstance(value, float) else value)
-        if function == "Pattern detection":
-            st.caption(result.metadata["reason"])
+        with st.container(key="metrics", gap="xsmall"):
+            st.subheader("Metrics")
+            metrics = list(result.metrics.items())
+            columns_per_row = len(metrics) if len(metrics) <= 6 else (len(metrics) + 1) // 2
+            for offset in range(0, len(metrics), columns_per_row):
+                group = metrics[offset : offset + columns_per_row]
+                for column, (label, value) in zip(
+                    st.columns(len(group), gap="xsmall"), group, strict=True
+                ):
+                    column.metric(label, f"{value:,.2f}" if isinstance(value, float) else value)
 
     events_tab, data_tab, diagnostics_tab = st.tabs(["Events", "Data", "Diagnostics"])
     with events_tab:
