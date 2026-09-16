@@ -1,0 +1,224 @@
+# Trajectory Workbench
+
+Trajectory Workbench is a lightweight local web application for demonstrating and experimenting with 2D time-series trajectory processing, analysis, tracking, pattern recognition, and coverage planning algorithms.
+
+The project is intentionally simple. It is an engineering workbench for algorithm demonstration and experimentation, not a production distributed system.
+
+## V0.1 goals
+
+V0.1 must provide a small but complete end-to-end application that can:
+
+- start locally with Streamlit;
+- load at least one deterministic synthetic trajectory dataset;
+- display trajectories on an equal-scale 2D Cartesian plot;
+- let the user select a function, algorithm, and parameters from a consistent sidebar;
+- run and visualize four representative algorithm demos:
+  - LTTB trajectory simplification;
+  - constant-velocity Kalman filtering;
+  - figure-eight trajectory pattern detection;
+  - lawn-mower coverage planning for a polygonal area;
+- display relevant metrics, events, tables, or diagnostics below the main visualization;
+- include deterministic tests for the core algorithms;
+- document setup and launch steps clearly.
+
+Do not expand V0.1 beyond these acceptance criteria unless required to make the defined demos work correctly.
+
+## Technology baseline
+
+- Python: `>=3.14,<3.15`
+- UI: Streamlit
+- Visualization: Plotly
+- Numerical computing: NumPy
+- Tabular/time-series data: pandas
+- Scientific algorithms: SciPy
+- Geometry: Shapely
+- Tests: pytest
+- Lint/format: Ruff
+- Type checking: Pyright/Pylance-compatible type hints
+
+No database, authentication, REST API, frontend framework, GPU dependency, message queue, or plugin framework is required for V0.1.
+
+## Platform
+
+Primary development and validation target:
+
+- Windows 10/11 x64
+- CPython 3.14.x, standard GIL build
+
+The application should remain portable where practical, but Windows is the first-class target for V0.1.
+
+## Project structure
+
+```text
+trajectory-workbench/
+├── app.py
+├── AGENTS.md
+├── DESIGN.md
+├── README.md
+├── pyproject.toml
+├── .gitignore
+├── .streamlit/
+│   └── config.toml
+├── core/
+│   ├── track.py
+│   └── result.py
+├── algorithms/
+│   ├── simplification.py
+│   ├── filtering.py
+│   ├── patterns.py
+│   └── coverage.py
+├── data/
+│   ├── generators.py
+├── visualization/
+│   └── trajectory_plot.py
+└── tests/
+```
+
+Data generation, algorithms, plotting, and the Streamlit UI are separate modules.
+The V0.1 datasets are generated locally; no downloads or external services are needed.
+
+## Core data model
+
+The common trajectory representation should be a pandas `DataFrame` containing at least:
+
+- `track_id`
+- `timestamp`
+- `x`
+- `y`
+
+Optional fields may include:
+
+- `vx`
+- `vy`
+- `speed`
+- `heading`
+- algorithm-specific metadata
+
+Algorithms should use Cartesian XY coordinates internally. Geographic sources such as GPS or ADS-B can be projected into local coordinates in future versions.
+
+Polygonal planning areas should use Shapely geometry.
+
+## Result model
+
+A lightweight shared result object is encouraged so the UI can render different algorithms consistently. A suitable starting point is:
+
+```python
+from dataclasses import dataclass, field
+from typing import Any
+
+import pandas as pd
+
+
+@dataclass(slots=True)
+class AlgorithmResult:
+    tracks: pd.DataFrame | None = None
+    events: pd.DataFrame | None = None
+    metrics: dict[str, float | int | str] = field(default_factory=dict)
+    geometry: Any | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+```
+
+Keep it lightweight. Do not build a large class hierarchy around it.
+
+## Setup
+
+Install standard, GIL-enabled **CPython 3.14.x**. From PowerShell in this project directory:
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+If the `py` launcher is unavailable, use the full path to your installed Python
+3.14 executable in the first command. Activation is optional; the explicit paths
+above also work when PowerShell blocks activation scripts. On macOS/Linux, use
+`python3.14` to create the environment and `.venv/bin/python` for subsequent commands.
+
+## Run
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Open [the local workbench](http://localhost:8501). Stop the server with `Ctrl+C`.
+The sidebar follows **Dataset → Function → Algorithm → Parameters → Run / Reset**.
+Changing controls displays a preview until you press **Run** again, so previous
+results are never shown against new inputs. **Reset** restores the initial demo.
+Use Plotly's toolbar or wheel to zoom, drag to pan, and double-click to reset the
+view. XY axes use equal scale, in metres; timestamps are in seconds.
+
+### Four demonstrations
+
+| Demo | Dataset and function | What to inspect |
+| --- | --- | --- |
+| LTTB | Figure eight → Simplification → Run | Original samples versus 60 selected points; endpoint preservation, reduction, path lengths. |
+| Kalman | Noisy constant velocity → Filtering → Run | Raw measurements, known ground truth and filter estimate; position RMSE before/after. The dataset defaults to 3 m measurement noise. |
+| Figure eight | Figure eight → Pattern detection → Run | Detected crossing, two-lobe balance, shape score and event interval. Select Circle or Open wave for negative examples. |
+| Lawn mower | Rectangle, Concave area or Area with obstacle → Coverage planning → Run | Blue survey passes, dashed transit, start/end markers; route length, duration and swath coverage. Try changing the sweep angle. |
+
+Metrics remain directly below the plot. **Events**, **Data** and **Diagnostics**
+tabs expose event intervals, processed samples and algorithm assumptions. All
+randomness is controlled by the visible seed; the default is `7`.
+
+### Algorithm conventions and limits
+
+- **Input contract:** one pandas DataFrame per track, with `track_id`, `timestamp`,
+  `x`, `y`. Coordinates must be finite; timestamps must be strictly increasing
+  numeric seconds or pandas datetimes. Empty/short tracks have explicit behavior.
+  The synthetic data also carries `x_true` and `y_true` for error comparison.
+- **LTTB:** buckets follow time order, while triangle areas use physical XY.
+  X may be non-monotonic. Output contains original rows, including the endpoints;
+  requesting more points than the input returns an unchanged copy. This method
+  does not guarantee a geometric error bound.
+- **Kalman:** NumPy implementation of state `[x, y, vx, vy]`, using actual elapsed
+  time, position measurements, a continuous white-acceleration process model and
+  the Joseph covariance update. Initial position is the first measurement;
+  velocity starts at zero with a 10 m/s prior standard deviation. Measurement
+  noise is in m; process noise is the square root of acceleration spectral
+  density, in m/s^1.5. RMSE is Euclidean position error against known truth.
+  A constant-velocity model can lag on curved tracks; improvement is verified on
+  the suitable noisy constant-velocity example.
+- **Figure eight:** an explainable heuristic for **one complete closed cycle**,
+  not a general pattern classifier or a detector of intervals in long tracks.
+  It checks endpoint proximity relative to the XY bounding-box diagonal,
+  two dominant nearby lobes, opposite winding and lobe-area balance. Faces below
+  5% of the largest lobe are ignored as jitter. Optional Savitzky–Golay smoothing
+  is used only for detection and is explicitly plotted; `1` disables it. Shape
+  score is closure quality times lobe balance, not a probability. Heavy noise,
+  partial cycles and multiple cycles are outside this heuristic's intended use.
+- **Coverage:** one valid Shapely Polygon, including concavity and holes. Parallel
+  lanes are clipped to the area and alternate direction. Blocked transit uses a
+  shortest visible-vertex route inside the polygon. The vehicle is a point;
+  boundary travel is allowed, with no turn radius or obstacle clearance.
+  Duration assumes the selected constant speed for both survey and transit.
+  Coverage is the union of square-ended survey swaths of the chosen width,
+  intersected with the area; transit is excluded. Narrow protrusions or rotated
+  corners may remain uncovered, and the measured percentage reports that.
+  Inputs creating more than 2,000 lanes are rejected to bound this local demo.
+
+## Test
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+## Lint
+
+```powershell
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m ruff format --check .
+```
+
+Tests cover deterministic algorithm behavior, invalid/short inputs, Kalman RMSE
+improvement and a closed-form update, positive/negative pattern examples, polygon
+containment/spacing, equal plot scale, and all four workflows with Streamlit AppTest.
+
+## Development guidance
+
+Before implementing or modifying the project:
+
+1. Read `AGENTS.md` for engineering and autonomy rules.
+2. Read `DESIGN.md` before changing UI or visualization behavior.
+3. Keep V0.1 scope constrained to the acceptance criteria above.
+4. Prefer the simplest implementation that is correct, testable, and easy to demonstrate.

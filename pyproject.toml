@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trajectory-workbench"
+version = "0.1.0"
+description = "A lightweight 2D trajectory processing, analysis, and coverage-planning workbench."
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+authors = [
+  { name = "Trajectory Workbench Contributors" }
+]
+dependencies = [
+  "numpy>=2.3",
+  "pandas>=2.3",
+  "plotly>=6.0",
+  "scipy>=1.16",
+  "shapely>=2.1",
+  "streamlit>=1.49",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.4",
+  "ruff>=0.12",
+]
+
+[tool.setuptools]
+py-modules = ["app"]
+
+[tool.setuptools.packages.find]
+include = ["core*", "algorithms*", "data*", "visualization*"]
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+  "E",
+  "F",
+  "I",
+  "UP",
+  "B",
+  "SIM",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

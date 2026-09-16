@@ -1,0 +1,181 @@
+"""Trajectory Workbench V0.1: one shell for four small algorithm demonstrations."""
+
+from time import perf_counter
+
+import streamlit as st
+
+from algorithms.coverage import plan_lawn_mower_coverage
+from algorithms.filtering import kalman_cv
+from algorithms.patterns import detect_figure_eight
+from algorithms.simplification import simplify_lttb
+from data.generators import AREA_DATASETS, TRACK_DATASETS, generate_area, generate_track
+from visualization.trajectory_plot import trajectory_figure
+
+ALGORITHMS = {
+    "Simplification": "Largest Triangle Three Buckets (LTTB)",
+    "Filtering": "Constant-velocity Kalman filter",
+    "Pattern detection": "Two-lobe figure-eight heuristic",
+    "Coverage planning": "Lawn-mower polygon coverage",
+}
+
+
+def reset() -> None:
+    st.session_state.clear()
+
+
+def dataset_changed() -> None:
+    dataset = st.session_state["dataset"]
+    st.session_state["function"] = (
+        "Coverage planning"
+        if dataset in AREA_DATASETS
+        else "Filtering"
+        if dataset == "Noisy constant velocity"
+        else "Simplification"
+    )
+    st.session_state["noise_std"] = 3.0 if dataset == "Noisy constant velocity" else 0.3
+
+
+def main() -> None:
+    st.set_page_config(page_title="Trajectory Workbench", layout="wide")
+    with st.sidebar:
+        st.header("Controls")
+        st.subheader("Dataset")
+        dataset = st.selectbox(
+            "Synthetic dataset",
+            [*TRACK_DATASETS, *AREA_DATASETS],
+            key="dataset",
+            on_change=dataset_changed,
+        )
+        is_area = dataset in AREA_DATASETS
+        dataset_params = {}
+        if not is_area:
+            points = st.slider("Samples", 101, 2001, 401, 100, key="points")
+            st.session_state.setdefault("noise_std", 0.3)
+            noise = st.slider("Measurement noise std (m)", 0.0, 8.0, step=0.1, key="noise_std")
+            seed = st.number_input("Random seed", 0, 2**32 - 1, 7, 1, key="seed")
+            dataset_params = {"points": points, "noise_std": noise, "seed": seed}
+        st.subheader("Function")
+        functions = ["Coverage planning"] if is_area else list(ALGORITHMS)[:3]
+        default_function = "Filtering" if dataset == "Noisy constant velocity" else "Simplification"
+        st.session_state.setdefault(
+            "function", "Coverage planning" if is_area else default_function
+        )
+        function = st.selectbox("Function", functions, key="function")
+        st.subheader("Algorithm")
+        st.selectbox("Algorithm", [ALGORITHMS[function]], disabled=True)
+        st.subheader("Parameters")
+        params = {}
+        if function == "Simplification":
+            st.session_state.setdefault("target_points", 60)
+            if st.session_state["target_points"] > points:
+                st.session_state["target_points"] = points
+            params["target_points"] = st.number_input(
+                "Target points", 2, points, step=1, key="target_points"
+            )
+            st.caption("Keeps original samples and endpoints; selects triangles in XY space.")
+        elif function == "Filtering":
+            params["measurement_std"] = st.number_input(
+                "Measurement std (m)", 0.1, 20.0, 3.0, 0.1, key="measurement_std"
+            )
+            params["acceleration_std"] = st.number_input(
+                "Process noise std (m/s^1.5)", 0.0, 5.0, 0.2, 0.05, key="acceleration_std"
+            )
+            st.caption("State: position and velocity. Process noise permits changes in velocity.")
+        elif function == "Pattern detection":
+            params["closure_tolerance"] = st.slider("Maximum closure ratio", 0.01, 0.5, 0.15, 0.01)
+            params["min_lobe_balance"] = st.slider("Minimum lobe area ratio", 0.05, 1.0, 0.25, 0.05)
+            params["smoothing_window"] = st.select_slider(
+                "Detection smoothing window (samples)", [1, 5, 11, 21, 31], value=11
+            )
+            st.caption(
+                "One closed cycle with two opposite-winding lobes. "
+                "Shape score is not a probability."
+            )
+        else:
+            params["spacing"] = st.number_input("Lane / swath spacing (m)", 2.0, 50.0, 10.0, 1.0)
+            params["angle_degrees"] = st.slider("Sweep angle (°)", 0, 179, 0)
+            params["speed"] = st.number_input("Travel speed (m/s)", 0.1, 20.0, 5.0, 0.1)
+            st.caption("Point vehicle; turns may follow boundaries. No turn radius or clearance.")
+        run = st.button("Run", type="primary", width="stretch")
+        st.button("Reset", on_click=reset, width="stretch")
+
+    track = None if is_area else generate_track(dataset, **dataset_params)
+    area = generate_area(dataset) if is_area else None
+    signature = (dataset, tuple(dataset_params.items()), function, tuple(params.items()))
+    if run:
+        st.session_state.pop("result", None)
+        started = perf_counter()
+        try:
+            if function == "Simplification":
+                result = simplify_lttb(track, **params)
+            elif function == "Filtering":
+                result = kalman_cv(track, **params)
+            elif function == "Pattern detection":
+                result = detect_figure_eight(track, **params)
+            else:
+                result = plan_lawn_mower_coverage(area, **params)
+            result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
+            st.session_state["result"] = result
+            st.session_state["result_signature"] = signature
+        except ValueError as exc:
+            st.error(str(exc))
+    result = (
+        st.session_state.get("result")
+        if st.session_state.get("result_signature") == signature
+        else None
+    )
+
+    st.title("Trajectory Workbench")
+    st.caption(f"V0.1 · {dataset} · {ALGORITHMS[function]} · Cartesian XY in metres")
+    st.plotly_chart(
+        trajectory_figure(track, area=area, result=result, function=function),
+        width="stretch",
+        config={"scrollZoom": True, "displaylogo": False},
+        key="trajectory_canvas",
+    )
+    if result is None:
+        st.info("Preview · Select parameters and press Run to compute results.")
+    else:
+        st.subheader("Metrics")
+        metrics = list(result.metrics.items())
+        for offset in range(0, len(metrics), 4):
+            group = metrics[offset : offset + 4]
+            for column, (label, value) in zip(st.columns(len(group)), group, strict=True):
+                column.metric(label, f"{value:,.2f}" if isinstance(value, float) else value)
+        if function == "Pattern detection":
+            st.caption(result.metadata["reason"])
+
+    events_tab, data_tab, diagnostics_tab = st.tabs(["Events", "Data", "Diagnostics"])
+    with events_tab:
+        if result is not None and result.events is not None and not result.events.empty:
+            st.caption(
+                "Event coordinates in m; start/end timestamps in s; shape score is descriptive."
+            )
+            st.dataframe(result.events, hide_index=True, width="stretch")
+        else:
+            st.caption(
+                "No detected events."
+                if result is not None
+                else "Run an algorithm to inspect events."
+            )
+    with data_tab:
+        st.caption(
+            "Coordinates: m · Timestamp: s · Velocity and speed: m/s · Position uncertainty: m"
+        )
+        if result is not None and result.tracks is not None:
+            st.dataframe(result.tracks, hide_index=True, width="stretch")
+        elif track is not None:
+            st.dataframe(track, hide_index=True, width="stretch")
+        elif area is not None:
+            st.code(area.wkt, language=None)
+    with diagnostics_tab:
+        if result is not None:
+            st.json(result.metadata)
+        else:
+            st.caption(
+                "Results refresh when you press Run. Reset restores the default demonstration."
+            )
+
+
+if __name__ == "__main__":
+    main()
