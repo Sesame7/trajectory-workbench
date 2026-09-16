@@ -48,6 +48,7 @@ def main() -> None:
         )
         is_area = dataset in AREA_DATASETS
         dataset_params = {}
+        points: int | None = None
         if not is_area:
             points = st.slider("Samples", 101, 2001, 401, 100, key="points")
             st.session_state.setdefault("noise_std", 0.3)
@@ -66,6 +67,7 @@ def main() -> None:
         st.subheader("Parameters")
         params = {}
         if function == "Simplification":
+            assert points is not None
             st.session_state.setdefault("target_points", 60)
             if st.session_state["target_points"] > points:
                 st.session_state["target_points"] = points
@@ -106,14 +108,18 @@ def main() -> None:
         st.session_state.pop("result", None)
         started = perf_counter()
         try:
-            if function == "Simplification":
-                result = simplify_lttb(track, **params)
-            elif function == "Filtering":
-                result = kalman_cv(track, **params)
-            elif function == "Pattern detection":
-                result = detect_figure_eight(track, **params)
-            else:
+            # Dataset/function options guarantee the matching input is present.
+            if function == "Coverage planning":
+                assert area is not None
                 result = plan_lawn_mower_coverage(area, **params)
+            else:
+                assert track is not None
+                if function == "Simplification":
+                    result = simplify_lttb(track, **params)
+                elif function == "Filtering":
+                    result = kalman_cv(track, **params)
+                else:
+                    result = detect_figure_eight(track, **params)
             result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
             st.session_state["result"] = result
             st.session_state["result_signature"] = signature

@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from shapely.geometry import Polygon
-from shapely.geometry.base import BaseGeometry
+from shapely.geometry.base import BaseGeometry, BaseMultipartGeometry
 
 from core.result import AlgorithmResult
 
@@ -39,7 +39,7 @@ def _track_trace(
 
 
 def _geometry_trace(geometry: BaseGeometry, name: str, *, color: str, dash: str) -> go.Scatter:
-    parts = list(geometry.geoms) if hasattr(geometry, "geoms") else [geometry]
+    parts = list(geometry.geoms) if isinstance(geometry, BaseMultipartGeometry) else [geometry]
     x, y = [], []
     for part in parts:
         if not part.is_empty:

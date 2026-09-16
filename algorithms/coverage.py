@@ -7,15 +7,16 @@ import numpy as np
 import pandas as pd
 from shapely import affinity
 from shapely.geometry import LineString, MultiLineString, Polygon
+from shapely.geometry.base import BaseGeometry, BaseMultipartGeometry
 from shapely.ops import linemerge, unary_union
 
 from core.result import AlgorithmResult
 
 
-def _line_parts(geometry) -> list[LineString]:
+def _line_parts(geometry: BaseGeometry) -> list[LineString]:
     if isinstance(geometry, LineString):
         return [geometry] if geometry.length > 0 else []
-    if hasattr(geometry, "geoms"):
+    if isinstance(geometry, BaseMultipartGeometry):
         return [line for part in geometry.geoms for line in _line_parts(part)]
     return []
 
@@ -37,9 +38,9 @@ def _connector(
     direct = LineString([start, end])
     if navigable.covers(direct):
         return [start, end]
-    vertices = list(area.exterior.coords)[:-1]
+    vertices = [(point[0], point[1]) for point in area.exterior.coords[:-1]]
     for ring in area.interiors:
-        vertices.extend(list(ring.coords)[:-1])
+        vertices.extend((point[0], point[1]) for point in ring.coords[:-1])
     nodes = [start, end, *vertices]
     graph: list[list[tuple[int, float]]] = [[] for _ in nodes]
     # Only construct this tiny visibility graph for a blocked connection.
@@ -91,7 +92,8 @@ def plan_lawn_mower_coverage(
         raise ValueError("angle_degrees must be finite.")
     if not np.isfinite(speed) or speed <= 0:
         raise ValueError("speed must be finite and positive.")
-    origin = area.centroid.coords[0]
+    centroid = area.centroid
+    origin = (centroid.x, centroid.y)
     angle = angle_degrees % 180
     rotated = affinity.rotate(area, -angle, origin=origin)
     xmin, ymin, xmax, ymax = rotated.bounds
@@ -116,7 +118,11 @@ def plan_lawn_mower_coverage(
         if row % 2:
             segments.reverse()
         for segment in segments:
-            coordinates = sorted(segment.coords, key=lambda point: point[0], reverse=bool(row % 2))
+            coordinates = sorted(
+                ((point[0], point[1]) for point in segment.coords),
+                key=lambda point: point[0],
+                reverse=bool(row % 2),
+            )
             start, end = coordinates[0], coordinates[-1]
             if route:
                 connection = _connector(route[-1], start, rotated)

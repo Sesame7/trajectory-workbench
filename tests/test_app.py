@@ -62,11 +62,13 @@ def test_changed_controls_hide_stale_results_and_reset_defaults():
 
 def test_preview_plots_have_equal_physical_axes_and_no_smoothing():
     for figure in [trajectory_figure(generate_track()), trajectory_figure(area=generate_area())]:
-        assert figure.layout.yaxis.scaleanchor == "x"
-        assert figure.layout.yaxis.scaleratio == 1
-        assert figure.layout.xaxis.title.text == "X (m)"
-        assert figure.layout.yaxis.title.text == "Y (m)"
-        assert all(trace.line.shape != "spline" for trace in figure.data)
+        plot = figure.to_plotly_json()
+        layout = plot["layout"]
+        assert layout["yaxis"]["scaleanchor"] == "x"
+        assert layout["yaxis"]["scaleratio"] == 1
+        assert layout["xaxis"]["title"]["text"] == "X (m)"
+        assert layout["yaxis"]["title"]["text"] == "Y (m)"
+        assert all(trace.get("line", {}).get("shape") != "spline" for trace in plot["data"])
 
 
 def test_dataset_recommendation_persists_through_run_and_sample_count_decreases():

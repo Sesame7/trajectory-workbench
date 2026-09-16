@@ -32,28 +32,28 @@ def kalman_cv(
         covariance = np.diag([measurement_std**2, measurement_std**2, 100.0, 100.0])
         states[0] = state
         uncertainty[0] = np.sqrt(np.diag(covariance)[:2])
-    for index, dt in enumerate(np.diff(seconds), start=1):
-        transition = np.eye(4)
-        transition[0, 2] = transition[1, 3] = dt
-        q = acceleration_std**2 * np.array(
-            [
-                [dt**3 / 3, 0, dt**2 / 2, 0],
-                [0, dt**3 / 3, 0, dt**2 / 2],
-                [dt**2 / 2, 0, dt, 0],
-                [0, dt**2 / 2, 0, dt],
-            ]
-        )
-        state = transition @ state
-        covariance = transition @ covariance @ transition.T + q
-        innovation = measurements[index] - h @ state
-        innovation_covariance = h @ covariance @ h.T + r
-        gain = np.linalg.solve(innovation_covariance, h @ covariance).T
-        state = state + gain @ innovation
-        # Joseph form retains symmetry and positive semidefiniteness under round-off.
-        residual = np.eye(4) - gain @ h
-        covariance = residual @ covariance @ residual.T + gain @ r @ gain.T
-        states[index] = state
-        uncertainty[index] = np.sqrt(np.maximum(np.diag(covariance)[:2], 0))
+        for index, dt in enumerate(np.diff(seconds), start=1):
+            transition = np.eye(4)
+            transition[0, 2] = transition[1, 3] = dt
+            q = acceleration_std**2 * np.array(
+                [
+                    [dt**3 / 3, 0, dt**2 / 2, 0],
+                    [0, dt**3 / 3, 0, dt**2 / 2],
+                    [dt**2 / 2, 0, dt, 0],
+                    [0, dt**2 / 2, 0, dt],
+                ]
+            )
+            state = transition @ state
+            covariance = transition @ covariance @ transition.T + q
+            innovation = measurements[index] - h @ state
+            innovation_covariance = h @ covariance @ h.T + r
+            gain = np.linalg.solve(innovation_covariance, h @ covariance).T
+            state = state + gain @ innovation
+            # Joseph form retains symmetry and positive semidefiniteness under round-off.
+            residual = np.eye(4) - gain @ h
+            covariance = residual @ covariance @ residual.T + gain @ r @ gain.T
+            states[index] = state
+            uncertainty[index] = np.sqrt(np.maximum(np.diag(covariance)[:2], 0))
     output[["x", "y", "vx", "vy"]] = states
     output[["sigma_x", "sigma_y"]] = uncertainty
     output["speed"] = np.linalg.norm(states[:, 2:], axis=1)
