@@ -1,0 +1,148 @@
+"""Compact trajectory playback using Streamlit's non-blocking fragment timer."""
+
+from time import perf_counter
+
+import pandas as pd
+import streamlit as st
+from shapely.geometry import Polygon
+
+from core.playback import PlaybackState, Timeline, format_timestamp
+from core.result import AlgorithmResult
+from visualization.trajectory_plot import trajectory_figure
+
+
+def trajectory_view(
+    track: pd.DataFrame | None,
+    *,
+    area: Polygon | None,
+    result: AlgorithmResult | None,
+    function: str,
+    revision: object,
+    key: str = "trajectory",
+) -> None:
+    """Render the plot and its controls without recomputing algorithms during playback."""
+    source = track if track is not None else result.tracks if result is not None else None
+    timeline = Timeline.from_tracks(source) if source is not None and not source.empty else None
+    state_key, mode_key = f"{key}_clock", f"{key}_playback"
+    mode_state_key = f"{key}_mode"
+    slider_key, speed_key = f"{key}_time", f"{key}_speed"
+    revision_key = f"{key}_revision"
+    # Streamlit can retain an instance of the old class after reloading source files.
+    if st.session_state.get(revision_key) != revision or not isinstance(
+        st.session_state.get(state_key), PlaybackState
+    ):
+        st.session_state[revision_key] = revision
+        st.session_state[state_key] = PlaybackState(timeline.duration if timeline else 0.0)
+        st.session_state[mode_state_key] = False
+
+    def state() -> PlaybackState:
+        value = st.session_state[state_key]
+        assert isinstance(value, PlaybackState)
+        return value
+
+    def change_mode() -> None:
+        st.session_state[mode_state_key] = st.session_state[mode_key]
+        st.session_state[state_key] = state().seek(0.0)
+
+    def seek() -> None:
+        st.session_state[state_key] = state().seek(st.session_state[slider_key])
+
+    def step(direction: int) -> None:
+        assert timeline is not None
+        position = state().advance(perf_counter()).position
+        st.session_state[state_key] = state().seek(
+            timeline.step(position, -1 if direction < 0 else 1)
+        )
+
+    def toggle_play() -> None:
+        clock = state()
+        now = perf_counter()
+        st.session_state[state_key] = clock.pause(now) if clock.playing else clock.play(now)
+
+    def change_speed() -> None:
+        st.session_state[state_key] = state().change_speed(
+            st.session_state[speed_key], perf_counter()
+        )
+
+    automatic = state().playing
+
+    @st.fragment(run_every=0.2 if automatic else None)
+    def render() -> None:
+        clock = state().advance(perf_counter())
+        st.session_state[state_key] = clock
+        # Re-register the timer only when starting/stopping, including reaching the end.
+        if clock.playing != automatic:
+            st.rerun()
+        active = st.session_state[mode_state_key] and timeline is not None
+        timestamp = timeline.timestamp_at(clock.position) if active and timeline else None
+        st.plotly_chart(
+            trajectory_figure(
+                track, area=area, result=result, function=function, current_time=timestamp
+            ),
+            width="stretch",
+            config={"scrollZoom": True, "displaylogo": False},
+            key=f"{key}_canvas",
+        )
+        if timeline is None:
+            return
+        # Widget keys may be cleaned up when a timer transition triggers a full rerun.
+        # Keep durable mode/clock state separate and restore widget values before rendering.
+        st.session_state[mode_key] = active
+        with st.container(gap="xsmall"):
+            if active:
+                controls = st.columns([1.2, 1, 1, 1, 1.2], gap="small", vertical_alignment="bottom")
+                controls[0].toggle("Playback", key=mode_key, on_change=change_mode)
+                controls[1].button(
+                    "Pause" if clock.playing else "Play",
+                    key=f"{key}_play",
+                    on_click=toggle_play,
+                    disabled=timeline.duration == 0,
+                    width="stretch",
+                )
+                controls[2].button(
+                    "Previous",
+                    key=f"{key}_previous",
+                    on_click=step,
+                    args=(-1,),
+                    disabled=clock.position == 0,
+                    width="stretch",
+                )
+                controls[3].button(
+                    "Next",
+                    key=f"{key}_next",
+                    on_click=step,
+                    args=(1,),
+                    disabled=clock.position == timeline.duration,
+                    width="stretch",
+                )
+                st.session_state[speed_key] = clock.speed
+                controls[4].selectbox(
+                    "Playback speed",
+                    [0.5, 1.0, 2.0, 5.0],
+                    key=speed_key,
+                    format_func=lambda value: f"{value:g}x",
+                    on_change=change_speed,
+                )
+                # A separate read-only slider follows the clock while playing. Timer
+                # updates must not be echoed back as user seeks by widget synchronization.
+                timeline_key = f"{key}_live_time" if clock.playing else slider_key
+                st.session_state[timeline_key] = min(timeline.duration, round(clock.position, 2))
+                st.slider(
+                    "Timeline (elapsed seconds)",
+                    0.0,
+                    max(timeline.duration, 0.01),
+                    step=min(0.01, timeline.duration) if timeline.duration else 0.01,
+                    key=timeline_key,
+                    on_change=None if clock.playing else seek,
+                    disabled=clock.playing or timeline.duration == 0,
+                    help="Pause to seek. Previous / Next also pause at a recorded sample.",
+                )
+                assert timestamp is not None
+                st.caption(
+                    f"Current timestamp: {format_timestamp(timestamp)} · "
+                    "Position: latest recorded sample · Results below summarize the full run."
+                )
+            else:
+                st.toggle("Playback", key=mode_key, on_change=change_mode)
+
+    render()

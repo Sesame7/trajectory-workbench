@@ -9,7 +9,7 @@ from algorithms.filtering import kalman_cv
 from algorithms.patterns import detect_figure_eight
 from algorithms.simplification import simplify_lttb
 from data.generators import AREA_DATASETS, TRACK_DATASETS, generate_area, generate_track
-from visualization.trajectory_plot import trajectory_figure
+from ui.playback import trajectory_view
 
 ALGORITHMS = {
     "Simplification": "Largest Triangle Three Buckets (LTTB)",
@@ -152,11 +152,8 @@ def main() -> None:
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
         st.caption(f"V0.1 · {dataset} · {ALGORITHMS[function]} · Cartesian XY in metres")
-        st.plotly_chart(
-            trajectory_figure(track, area=area, result=result, function=function),
-            width="stretch",
-            config={"scrollZoom": True, "displaylogo": False},
-            key="trajectory_canvas",
+        trajectory_view(
+            track, area=area, result=result, function=function, revision=(signature, id(result))
         )
     if result is None:
         st.info("Preview · Select parameters and press Run to compute results.")

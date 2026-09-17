@@ -161,6 +161,37 @@ Metrics remain directly below the plot. **Events**, **Data** and **Diagnostics**
 tabs expose event intervals, processed samples and algorithm assumptions. All
 randomness is controlled by the visible seed; the default is `7`.
 
+### Phase 1A: Playback / Timeline
+
+Static plots remain the default. Enable **Playback** directly below the plot to
+inspect trajectory history up to the selected time, with a marker at the latest
+recorded position. **Play / Pause**, **Previous / Next**, the elapsed-time slider,
+and **0.5x / 1x / 2x / 5x** speed controls share one timeline. The current absolute
+timestamp is shown below the slider. Pause to scrub the timeline; Previous / Next
+also pause at a recorded sample. Reaching the end stops playback, and Play at the
+end starts again from the beginning.
+
+Playback uses actual timestamp differences and elapsed wall time. Streamlit
+refreshes only the plot/control fragment about five times per second while playing;
+it does not rerun algorithms or use a blocking loop. Samples are not interpolated:
+the marker holds at the most recent observation during gaps. Coverage routes can
+also be inspected after Run; their sparse vertices therefore produce larger jumps.
+Axes retain full-trajectory bounds and equal XY scale while playing.
+
+Original, ground-truth and processed paths are clipped to the same timestamp.
+Pattern markers appear when their detected interval has completed. Metrics and
+Events/Data/Diagnostics continue to describe the **full algorithm run**, not a new
+analysis of the partial trajectory. Disable Playback to return to the complete
+static result. Changing dataset/parameters, running an algorithm again, or Reset
+stops playback and restores the static view.
+
+`core/playback.py` contains the UI-independent clock, numeric/datetime timeline,
+timestamp slicing and latest-position helpers. The shared timeline can combine
+staggered tracks for future workflows; the current UI still uses the existing
+single-trajectory demos. `ui/playback.py` owns only Streamlit interaction and timer
+state. Playback is local-session inspection, not a real-time replay guarantee;
+browser/server scheduling can skip intermediate display frames.
+
 ### Algorithm conventions and limits
 
 - **Input contract:** one pandas DataFrame per track, with `track_id`, `timestamp`,

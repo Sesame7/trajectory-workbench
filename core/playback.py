@@ -1,0 +1,124 @@
+"""Timestamp-based playback primitives, independent of Streamlit and Plotly."""
+
+from bisect import bisect_left, bisect_right
+from dataclasses import dataclass, replace
+from math import isfinite
+from typing import Literal
+
+import pandas as pd
+
+from core.track import validate_track
+
+type Timestamp = float | pd.Timestamp
+
+
+@dataclass(frozen=True)
+class Timeline:
+    """One shared clock for one or more tracks, in seconds from the first timestamp."""
+
+    origin: Timestamp
+    samples: tuple[float, ...]
+
+    @classmethod
+    def from_tracks(cls, tracks: pd.DataFrame) -> Timeline:
+        if tracks.empty:
+            raise ValueError("Playback requires at least one trajectory sample.")
+        if "track_id" not in tracks:
+            raise ValueError("Missing trajectory column: track_id")
+        for _, track in tracks.groupby("track_id", sort=False, dropna=False):
+            validate_track(track)
+        stamps = tracks["timestamp"].drop_duplicates().sort_values()
+        if pd.api.types.is_datetime64_any_dtype(stamps):
+            origin = pd.Timestamp(stamps.iloc[0])
+            seconds = (stamps - origin).dt.total_seconds()
+        else:
+            origin = float(stamps.iloc[0])
+            seconds = stamps - origin
+        return cls(origin, tuple(float(value) for value in seconds))
+
+    @property
+    def duration(self) -> float:
+        return self.samples[-1]
+
+    def timestamp_at(self, seconds: float) -> Timestamp:
+        seconds = min(max(seconds, 0.0), self.duration)
+        if isinstance(self.origin, pd.Timestamp):
+            return self.origin + pd.Timedelta(seconds=seconds)
+        return self.origin + seconds
+
+    def step(self, seconds: float, direction: Literal[-1, 1]) -> float:
+        """Seek the previous/next recorded timestamp, including irregular gaps."""
+        index = (
+            bisect_left(self.samples, seconds) - 1
+            if direction == -1
+            else bisect_right(self.samples, seconds)
+        )
+        return self.samples[min(max(index, 0), len(self.samples) - 1)]
+
+
+def history_until(tracks: pd.DataFrame, timestamp: Timestamp) -> pd.DataFrame:
+    """Include only recorded samples at/before a shared absolute timestamp; no interpolation."""
+    return tracks.loc[tracks["timestamp"] <= timestamp].copy()
+
+
+def current_positions(history: pd.DataFrame) -> pd.DataFrame:
+    """Latest available sample of each track; a target appears only once it starts."""
+    return history.groupby("track_id", sort=False).tail(1).copy()
+
+
+def format_timestamp(timestamp: Timestamp) -> str:
+    return (
+        timestamp.isoformat(sep=" ")
+        if isinstance(timestamp, pd.Timestamp)
+        else f"{timestamp:.2f} s"
+    )
+
+
+@dataclass(frozen=True)
+class PlaybackState:
+    """A deterministic clock: callers supply monotonic wall time, never a frame count."""
+
+    duration: float
+    position: float = 0.0
+    speed: float = 1.0
+    playing: bool = False
+    last_tick: float | None = None
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.duration) or self.duration < 0:
+            raise ValueError("Duration must be finite and non-negative.")
+        if not isfinite(self.position) or not 0 <= self.position <= self.duration:
+            raise ValueError("Position must be within the timeline.")
+        if not isfinite(self.speed) or self.speed <= 0:
+            raise ValueError("Playback speed must be finite and positive.")
+        if self.playing and (self.last_tick is None or not isfinite(self.last_tick)):
+            raise ValueError("Playing requires a finite clock anchor.")
+
+    def advance(self, now: float) -> PlaybackState:
+        if not self.playing:
+            return self
+        assert self.last_tick is not None
+        if not isfinite(now) or now < self.last_tick:
+            raise ValueError("Playback requires a finite, monotonic clock.")
+        position = min(self.duration, self.position + (now - self.last_tick) * self.speed)
+        return replace(self, position=position, playing=position < self.duration, last_tick=now)
+
+    def seek(self, seconds: float) -> PlaybackState:
+        if not isfinite(seconds):
+            raise ValueError("Seek time must be finite.")
+        return replace(
+            self, position=min(max(seconds, 0.0), self.duration), playing=False, last_tick=None
+        )
+
+    def play(self, now: float) -> PlaybackState:
+        if self.duration == 0:
+            return self
+        position = 0.0 if self.position == self.duration else self.position
+        return replace(self, position=position, playing=True, last_tick=now)
+
+    def pause(self, now: float) -> PlaybackState:
+        return replace(self.advance(now), playing=False, last_tick=None)
+
+    def change_speed(self, speed: float, now: float) -> PlaybackState:
+        # Settle elapsed time at the old speed before changing it.
+        return replace(self.advance(now), speed=speed)

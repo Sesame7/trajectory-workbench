@@ -84,3 +84,66 @@ def test_dataset_recommendation_persists_through_run_and_sample_count_decreases(
     widget(app.button, "Run").click().run()
     assert not app.exception
     assert widget(app.metric, "Output points").value == "101"
+
+
+def test_playback_seeking_steps_and_static_results_are_independent():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.button, "Run").click().run()
+    original_metrics = [(metric.label, metric.value) for metric in app.metric]
+    widget(app.toggle, "Playback").set_value(True).run()
+    assert not app.exception
+    assert widget(app.slider, "Timeline (elapsed seconds)").value == 0.0
+    assert widget(app.selectbox, "Playback speed").value == 1.0
+    assert widget(app.button, "Previous").disabled
+    widget(app.button, "Next").click().run()
+    assert widget(app.slider, "Timeline (elapsed seconds)").value == pytest.approx(0.3)
+    widget(app.slider, "Timeline (elapsed seconds)").set_value(30.0).run()
+    assert any("Current timestamp: 30.00 s" in caption.value for caption in app.caption)
+    widget(app.selectbox, "Playback speed").select(5.0).run()
+    widget(app.button, "Play").click().run()
+    assert widget(app.button, "Pause")
+    widget(app.button, "Pause").click().run()
+    assert not app.session_state["trajectory_clock"].playing
+    widget(app.button, "Previous").click().run()
+    assert not app.exception
+    assert [(metric.label, metric.value) for metric in app.metric] == original_metrics
+    widget(app.toggle, "Playback").set_value(False).run()
+    assert not any(slider.label == "Timeline (elapsed seconds)" for slider in app.slider)
+    assert not app.session_state["trajectory_clock"].playing
+    chart = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert "Current position (sample)" not in [trace["name"] for trace in chart["data"]]
+
+
+def test_playback_resets_on_inputs_run_and_reset_and_is_available_for_coverage_route():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.slider, "Timeline (elapsed seconds)").set_value(60.0).run()
+    widget(app.button, "Run").click().run()
+    assert not widget(app.toggle, "Playback").value
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Play").click().run()
+    widget(app.selectbox, "Synthetic dataset").select("Circle").run()
+    assert not app.session_state["trajectory_clock"].playing
+    assert not widget(app.toggle, "Playback").value
+    widget(app.selectbox, "Synthetic dataset").select("Area with obstacle").run()
+    assert not app.toggle
+    widget(app.button, "Run").click().run()
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    assert widget(app.slider, "Timeline (elapsed seconds)").value == 24.0
+    widget(app.button, "Reset").click().run()
+    assert not app.exception
+    assert not widget(app.toggle, "Playback").value
+    assert app.session_state["trajectory_clock"].position == 0
+
+
+def test_playback_recovers_from_state_retained_across_a_source_reload():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.button, "Run").click().run()
+    widget(app.toggle, "Playback").set_value(True).run()
+    # An instance created by the previously loaded module no longer has the current type.
+    app.session_state["trajectory_clock"] = object()
+    app.run()
+    assert not app.exception
+    assert not widget(app.toggle, "Playback").value
+    assert widget(app.metric, "Output points").value == "60"

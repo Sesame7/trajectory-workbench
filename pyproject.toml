@@ -30,7 +30,7 @@ dev = [
 py-modules = ["app"]
 
 [tool.setuptools.packages.find]
-include = ["core*", "algorithms*", "data*", "visualization*"]
+include = ["core*", "algorithms*", "data*", "visualization*", "ui*"]
 
 [tool.pytest.ini_options]
 addopts = "-ra"

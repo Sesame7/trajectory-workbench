@@ -1,4 +1,6 @@
-"""Consistent, equal-scale Cartesian plots for all four demonstrations."""
+"""Consistent, equal-scale Cartesian plots for static results and timestamp playback."""
+
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -6,6 +8,7 @@ import plotly.graph_objects as go
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry, BaseMultipartGeometry
 
+from core.playback import Timestamp, current_positions, history_until
 from core.result import AlgorithmResult
 
 BLUE = "#2F6B9A"
@@ -81,7 +84,22 @@ def trajectory_figure(
     area: Polygon | None = None,
     result: AlgorithmResult | None = None,
     function: str = "Simplification",
+    current_time: Timestamp | None = None,
 ) -> go.Figure:
+    full_track, full_result = track, result
+    if current_time is not None:
+        track = history_until(track, current_time) if track is not None else None
+        if result is not None:
+            events = result.events
+            if events is not None and "end_timestamp" in events:
+                events = events.loc[events["end_timestamp"] <= current_time].copy()
+            result = replace(
+                result,
+                tracks=history_until(result.tracks, current_time)
+                if result.tracks is not None
+                else None,
+                events=events,
+            )
     figure = go.Figure()
     if area is not None:
         _add_area(figure, area)
@@ -96,7 +114,10 @@ def trajectory_figure(
             truth[["x", "y"]] = track[["x_true", "y_true"]].to_numpy()
             figure.add_trace(_track_trace(truth, "Ground truth", color=DARK, dash="dash"))
     if result is not None:
-        if function == "Coverage planning":
+        if function == "Coverage planning" and current_time is not None:
+            if result.tracks is not None:
+                figure.add_trace(_track_trace(result.tracks, "Route history", color=BLUE))
+        elif function == "Coverage planning":
             figure.add_trace(
                 _geometry_trace(result.geometry["transits"], "Transit", color=GRAY, dash="dash")
             )
@@ -167,4 +188,40 @@ def trajectory_figure(
         dragmode="pan",
         font={"color": DARK, "size": 12},
     )
+    if current_time is not None:
+        history = track if track is not None else result.tracks if result is not None else None
+        if history is not None:
+            marker = _track_trace(
+                current_positions(history), "Current position (sample)", color=BLUE, mode="markers"
+            )
+            marker.update(
+                marker={"size": 12, "symbol": "circle", "line": {"width": 2, "color": DARK}}
+            )
+            figure.add_trace(marker)
+        _set_playback_bounds(figure, full_track, full_result, area)
+        figure.update_layout(uirevision="playback")
     return figure
+
+
+def _set_playback_bounds(
+    figure: go.Figure,
+    track: pd.DataFrame | None,
+    result: AlgorithmResult | None,
+    area: Polygon | None,
+) -> None:
+    """Use full-run bounds so revealing samples doesn't pan/zoom the viewport each tick."""
+    coordinates = []
+    if track is not None and not track.empty:
+        coordinates.append(track[["x", "y"]].to_numpy(float))
+        if {"x_true", "y_true"}.issubset(track.columns):
+            coordinates.append(track[["x_true", "y_true"]].to_numpy(float))
+    if result is not None and result.tracks is not None and not result.tracks.empty:
+        coordinates.append(result.tracks[["x", "y"]].to_numpy(float))
+    if area is not None:
+        coordinates.append(np.asarray(area.exterior.coords)[:, :2])
+    if coordinates:
+        xy = np.concatenate(coordinates)
+        low, high = xy.min(axis=0), xy.max(axis=0)
+        padding = np.maximum((high - low) * 0.05, 1.0)
+        figure.update_xaxes(range=[low[0] - padding[0], high[0] + padding[0]], autorange=False)
+        figure.update_yaxes(range=[low[1] - padding[1], high[1] + padding[1]], autorange=False)
