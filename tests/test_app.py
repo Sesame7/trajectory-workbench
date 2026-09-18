@@ -1,4 +1,5 @@
 import json
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -147,3 +148,81 @@ def test_playback_recovers_from_state_retained_across_a_source_reload():
     assert not app.exception
     assert not widget(app.toggle, "Playback").value
     assert widget(app.metric, "Output points").value == "60"
+
+
+def test_csv_selection_playback_and_file_changes_clear_stale_results(monkeypatch):
+    # AppTest does not expose file-uploader interaction; the browser check covers it.
+    upload = [BytesIO(b"track_id,timestamp,x,y\na,10,0,0\nb,50,4,5\na,12,2,1\nb,55,6,8\n")]
+    monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: upload[0])
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Data source").select("CSV").run()
+    assert not app.exception
+    assert not app.error
+    assert any("4 rows · 2 tracks · 2 selected rows" in c.value for c in app.caption)
+    widget(app.button, "Run").click().run()
+    assert widget(app.metric, "Output points").value == "2"
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    assert any("Current timestamp: 12.00 s" in c.value for c in app.caption)
+    widget(app.selectbox, "Selected track").select("b").run()
+    assert not app.metric
+    assert not widget(app.toggle, "Playback").value
+    assert set(app.dataframe[0].value["track_id"]) == {"b"}
+    widget(app.selectbox, "Function").select("Filtering").run()
+    widget(app.button, "Run").click().run()
+    assert widget(app.metric, "Measurements").value == "2"
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Play").click().run()
+    upload[0] = BytesIO(b"track_id,timestamp,x,y\nb,100,20,30\nb,107,21,32\n")
+    app.run()
+    assert not app.metric
+    assert not app.session_state["trajectory_clock"].playing
+    assert app.dataframe[0].value["x"].tolist() == [20, 21]
+    upload[0] = BytesIO(b"track_id,timestamp,x,y\na,0,invalid,2\n")
+    app.run()
+    assert not app.exception
+    assert "Column 'x' must contain finite numeric coordinates" in app.error[0].value
+    assert widget(app.button, "Run").disabled
+    assert not app.metric
+    assert not app.toggle
+    widget(app.button, "Reset").click().run()
+    assert widget(app.selectbox, "Data source").value == "Synthetic"
+    assert widget(app.selectbox, "Synthetic dataset").value == "Figure eight"
+
+
+def test_csv_datetime_preview_and_single_sample_are_usable(monkeypatch):
+    upload = [BytesIO(b"track_id,timestamp,x,y\na,2026-01-01T00:00:00Z,1,2\n")]
+    monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: upload[0])
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Data source").select("CSV").run()
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert widget(app.metric, "Output points").value == "1"
+    widget(app.toggle, "Playback").set_value(True).run()
+    assert widget(app.button, "Play").disabled
+    assert any("Current timestamp: 2026-01-01 00:00:00+00:00" in c.value for c in app.caption)
+    assert any("Timestamp: UTC datetime" in c.value for c in app.caption)
+    upload[0] = BytesIO(
+        b"track_id,timestamp,x,y\na,2026-01-01T00:00:00Z,1,2\na,2026-01-01T00:00:03Z,4,6\n"
+    )
+    app.run()
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    assert not app.exception
+    assert widget(app.slider, "Timeline (elapsed seconds)").value == 3.0
+    assert any("Current timestamp: 2026-01-01 00:00:03+00:00" in c.value for c in app.caption)
+
+
+def test_csv_without_file_is_safe_after_coverage(monkeypatch):
+    monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: None)
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Synthetic dataset").select("Rectangle").run()
+    widget(app.button, "Run").click().run()
+    widget(app.selectbox, "Data source").select("CSV").run()
+    assert not app.exception
+    assert not app.error
+    assert not app.metric
+    assert not app.toggle
+    assert widget(app.button, "Run").disabled
+    assert widget(app.selectbox, "Function").value == "Simplification"
+    assert "Choose a valid trajectory CSV" in app.info[0].value

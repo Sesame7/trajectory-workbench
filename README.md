@@ -68,6 +68,7 @@ trajectory-workbench/
 │   ├── patterns.py
 │   └── coverage.py
 ├── data/
+│   ├── csv_import.py
 │   ├── generators.py
 ├── visualization/
 │   └── trajectory_plot.py
@@ -191,6 +192,42 @@ staggered tracks for future workflows; the current UI still uses the existing
 single-trajectory demos. `ui/playback.py` owns only Streamlit interaction and timer
 state. Playback is local-session inspection, not a real-time replay guarantee;
 browser/server scheduling can skip intermediate display frames.
+
+### Phase 1B: Local CSV import
+
+Choose **Data source → CSV** and select a local UTF-8, comma-separated file with
+the exact header names `track_id,timestamp,x,y` (column order may vary). For example:
+
+```csv
+track_id,timestamp,x,y
+target-1,0,10,20
+target-1,0.5,12,21
+target-1,2,17,25
+```
+
+IDs remain text, including leading zeros. XY values must be finite numbers in
+metres. Timestamps must all be numeric seconds or all be pandas-compatible datetime
+strings; ISO 8601 is recommended, such as `2026-01-01T12:00:00Z`. Datetimes are
+normalized to UTC; timestamps without a timezone are interpreted as UTC.
+
+Every track is validated before import. Times must be strictly increasing in each
+track's file order, with no duplicates or missing values. Rows from different
+tracks may be interleaved. Invalid files display a validation error; the importer
+does not sort, repair, interpolate, or drop invalid samples. Additional columns
+are ignored in this phase; only the four core columns are imported.
+
+Use **Selected track** for multi-track files. The sidebar shows total rows, track
+count, selected row count and selected time range. The selected track is available
+immediately for the equal-scale plot and Playback, and supports the existing
+simplification, filtering and pattern-detection workflows through **Run**. File or
+track changes reset playback and hide results from other inputs. The Data and
+Events tabs label datetime values as UTC.
+
+The local Streamlit process reads the file into memory; it never modifies the
+source file or sends it to an external import service. CSV parsing and validation
+live in `data/csv_import.py`, independent of Streamlit. One track is displayed at
+a time; geographic projection, preprocessing and multi-track playback are outside
+this phase. The native Streamlit upload-size limit applies (200 MB by default).
 
 ### Algorithm conventions and limits
 

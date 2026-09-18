@@ -1,13 +1,17 @@
 """Trajectory Workbench V0.1: one shell for four small algorithm demonstrations."""
 
+from hashlib import sha256
 from time import perf_counter
 
+import pandas as pd
 import streamlit as st
 
 from algorithms.coverage import plan_lawn_mower_coverage
 from algorithms.filtering import kalman_cv
 from algorithms.patterns import detect_figure_eight
 from algorithms.simplification import simplify_lttb
+from core.playback import format_timestamp
+from data.csv_import import load_csv_trajectory
 from data.generators import AREA_DATASETS, TRACK_DATASETS, generate_area, generate_track
 from ui.playback import trajectory_view
 
@@ -56,41 +60,87 @@ def dataset_changed() -> None:
 def main() -> None:
     st.set_page_config(page_title="Trajectory Workbench", layout="wide")
     st.html(LAYOUT_CSS)
+    track = None
+    import_error = None
+    import_id = None
     with st.sidebar, st.container(key="controls", gap="xsmall"):
         st.header("Controls")
         st.subheader("Data")
-        dataset = st.selectbox(
-            "Synthetic dataset",
-            [*TRACK_DATASETS, *AREA_DATASETS],
-            key="dataset",
-            on_change=dataset_changed,
-        )
-        is_area = dataset in AREA_DATASETS
+        source = st.selectbox("Data source", ["Synthetic", "CSV"], key="data_source")
         dataset_params = {}
         points: int | None = None
-        if not is_area:
-            points = st.slider("Samples", 101, 2001, 401, 100, key="points")
-            st.session_state.setdefault("noise_std", 0.3)
-            noise = st.slider("Measurement noise std (m)", 0.0, 8.0, step=0.1, key="noise_std")
-            seed = st.number_input("Random seed", 0, 2**32 - 1, 7, 1, key="seed")
-            dataset_params = {"points": points, "noise_std": noise, "seed": seed}
+        if source == "Synthetic":
+            dataset = st.selectbox(
+                "Synthetic dataset",
+                [*TRACK_DATASETS, *AREA_DATASETS],
+                key="dataset",
+                on_change=dataset_changed,
+            )
+            is_area = dataset in AREA_DATASETS
+            if not is_area:
+                points = st.slider("Samples", 101, 2001, 401, 100, key="points")
+                st.session_state.setdefault("noise_std", 0.3)
+                noise = st.slider("Measurement noise std (m)", 0.0, 8.0, step=0.1, key="noise_std")
+                seed = st.number_input("Random seed", 0, 2**32 - 1, 7, 1, key="seed")
+                dataset_params = {"points": points, "noise_std": noise, "seed": seed}
+                track = generate_track(dataset, **dataset_params)
+        else:
+            dataset, is_area = "CSV", False
+            uploaded = st.file_uploader(
+                "Trajectory CSV",
+                type=["csv"],
+                key="csv_upload",
+                help="UTF-8 CSV: track_id, timestamp, x, y. XY in metres; timestamps in seconds "
+                "or datetime strings (normalized to UTC). Extra columns are ignored.",
+            )
+            if uploaded is not None:
+                content = uploaded.getvalue()
+                import_id = sha256(content).hexdigest()
+                try:
+                    imported = load_csv_trajectory(content)
+                except ValueError as exc:
+                    import_error = str(exc)
+                else:
+                    ids = imported["track_id"].drop_duplicates().tolist()
+                    if st.session_state.get("csv_track") not in ids:
+                        st.session_state["csv_track"] = ids[0]
+                    selected = st.selectbox("Selected track", ids, key="csv_track")
+                    track = imported.loc[imported["track_id"] == selected].copy()
+                    points = len(track)
+                    dataset = f"CSV · {selected}"
+                    st.caption(
+                        f"{len(imported):,} rows · {len(ids):,} tracks · {points:,} selected rows"
+                    )
+                    start = track["timestamp"].iloc[0]
+                    end = track["timestamp"].iloc[-1]
+                    st.caption(
+                        f"Selected time range: {format_timestamp(start)} → {format_timestamp(end)}"
+                    )
         st.subheader("Analysis")
         functions = ["Coverage planning"] if is_area else list(ALGORITHMS)[:3]
         default_function = "Filtering" if dataset == "Noisy constant velocity" else "Simplification"
         st.session_state.setdefault(
             "function", "Coverage planning" if is_area else default_function
         )
+        if st.session_state["function"] not in functions:
+            st.session_state["function"] = functions[0]
         function = st.selectbox("Function", functions, key="function")
         st.selectbox("Algorithm", [ALGORITHMS[function]], disabled=True)
         st.subheader("Parameters")
         params = {}
         if function == "Simplification":
-            assert points is not None
+            # A single imported sample is valid; LTTB already returns short tracks unchanged.
+            target_limit = max(2, points or 2)
             st.session_state.setdefault("target_points", 60)
-            if st.session_state["target_points"] > points:
-                st.session_state["target_points"] = points
+            if st.session_state["target_points"] > target_limit:
+                st.session_state["target_points"] = target_limit
             params["target_points"] = st.number_input(
-                "Target points", 2, points, step=1, key="target_points"
+                "Target points",
+                2,
+                target_limit,
+                step=1,
+                key="target_points",
+                disabled=source == "CSV" and track is None,
             )
             st.caption("Keeps original samples and endpoints; selects triangles in XY space.")
         elif function == "Filtering":
@@ -116,12 +166,20 @@ def main() -> None:
             params["angle_degrees"] = st.slider("Sweep angle (°)", 0, 179, 0)
             params["speed"] = st.number_input("Travel speed (m/s)", 0.1, 20.0, 5.0, 0.1)
             st.caption("Point vehicle; turns may follow boundaries. No turn radius or clearance.")
-        run = st.button("Run", type="primary", width="stretch")
+        run = st.button(
+            "Run", type="primary", width="stretch", disabled=source == "CSV" and track is None
+        )
         st.button("Reset", on_click=reset, width="stretch")
 
-    track = None if is_area else generate_track(dataset, **dataset_params)
     area = generate_area(dataset) if is_area else None
-    signature = (dataset, tuple(dataset_params.items()), function, tuple(params.items()))
+    signature = (
+        source,
+        dataset,
+        import_id,
+        tuple(dataset_params.items()),
+        function,
+        tuple(params.items()),
+    )
     if run:
         st.session_state.pop("result", None)
         started = perf_counter()
@@ -152,11 +210,17 @@ def main() -> None:
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
         st.caption(f"V0.1 · {dataset} · {ALGORITHMS[function]} · Cartesian XY in metres")
+        if import_error:
+            st.error(f"CSV import failed: {import_error}")
         trajectory_view(
             track, area=area, result=result, function=function, revision=(signature, id(result))
         )
     if result is None:
-        st.info("Preview · Select parameters and press Run to compute results.")
+        st.info(
+            "Choose a valid trajectory CSV in the Data section to preview and play it."
+            if source == "CSV" and track is None
+            else "Preview · Select parameters and press Run to compute results."
+        )
     else:
         with st.container(key="metrics", gap="xsmall"):
             st.subheader("Metrics")
@@ -170,10 +234,16 @@ def main() -> None:
                     column.metric(label, f"{value:,.2f}" if isinstance(value, float) else value)
 
     events_tab, data_tab, diagnostics_tab = st.tabs(["Events", "Data", "Diagnostics"])
+    timestamp_unit = (
+        "UTC datetime"
+        if track is not None and pd.api.types.is_datetime64_any_dtype(track["timestamp"])
+        else "s"
+    )
     with events_tab:
         if result is not None and result.events is not None and not result.events.empty:
             st.caption(
-                "Event coordinates in m; start/end timestamps in s; shape score is descriptive."
+                f"Event coordinates in m; start/end timestamps in {timestamp_unit}; "
+                "shape score is descriptive."
             )
             st.dataframe(result.events, hide_index=True, width="stretch")
         else:
@@ -184,7 +254,8 @@ def main() -> None:
             )
     with data_tab:
         st.caption(
-            "Coordinates: m · Timestamp: s · Velocity and speed: m/s · Position uncertainty: m"
+            f"Coordinates: m · Timestamp: {timestamp_unit} · Velocity and speed: m/s · "
+            "Position uncertainty: m"
         )
         if result is not None and result.tracks is not None:
             st.dataframe(result.tracks, hide_index=True, width="stretch")
