@@ -226,3 +226,48 @@ def test_csv_without_file_is_safe_after_coverage(monkeypatch):
     assert widget(app.button, "Run").disabled
     assert widget(app.selectbox, "Function").value == "Simplification"
     assert "Choose a valid trajectory CSV" in app.info[0].value
+
+
+def test_synthetic_resampling_statistics_and_parameter_changes():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    assert any("Points: **401**" in c.value for c in app.caption)
+    widget(app.selectbox, "Function").select("Preprocessing").run()
+    widget(app.number_input, "Target interval (s)").set_value(2.0).run()
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert not app.error
+    assert widget(app.metric, "Input points").value == "401"
+    assert widget(app.metric, "Output points").value == "61"
+    assert widget(app.metric, "Runtime (ms)")
+    chart = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert "Resampled trajectory" in [trace["name"] for trace in chart["data"]]
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    assert not app.exception
+    assert any("Points: **401**" in c.value for c in app.caption)
+    widget(app.number_input, "Target interval (s)").set_value(3.0).run()
+    assert not app.metric
+    assert not widget(app.toggle, "Playback").value
+
+
+def test_csv_datetime_resampling_and_input_statistics(monkeypatch):
+    content = BytesIO(
+        b"track_id,timestamp,x,y\na,2026-01-01T00:00:00Z,0,0\n"
+        b"a,2026-01-01T00:00:02Z,3,4\na,2026-01-01T00:00:05Z,3,10\n"
+    )
+    monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: content)
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Data source").select("CSV").run()
+    assert any("Path length: **11.000 m**" in c.value for c in app.caption)
+    assert any("Mean speed: **2.200 m/s**" in c.value for c in app.caption)
+    widget(app.selectbox, "Function").select("Preprocessing").run()
+    widget(app.number_input, "Target interval (s)").set_value(2.0).run()
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert not app.error
+    assert widget(app.metric, "Input points").value == "3"
+    assert widget(app.metric, "Output points").value == "4"
+    assert widget(app.metric, "Min output interval (s)").value == "1.00"
+    output = app.dataframe[0].value
+    assert output["timestamp"].dt.second.tolist() == [0, 2, 4, 5]
+    assert any("Points: **3**" in c.value for c in app.caption)

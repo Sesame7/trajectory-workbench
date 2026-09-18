@@ -9,17 +9,21 @@ import streamlit as st
 from algorithms.coverage import plan_lawn_mower_coverage
 from algorithms.filtering import kalman_cv
 from algorithms.patterns import detect_figure_eight
+from algorithms.resampling import resample_uniform
 from algorithms.simplification import simplify_lttb
 from core.playback import format_timestamp
+from core.statistics import trajectory_statistics
 from data.csv_import import load_csv_trajectory
 from data.generators import AREA_DATASETS, TRACK_DATASETS, generate_area, generate_track
 from ui.playback import trajectory_view
+from ui.statistics import track_statistics_view
 
 ALGORITHMS = {
     "Simplification": "Largest Triangle Three Buckets (LTTB)",
     "Filtering": "Constant-velocity Kalman filter",
     "Pattern detection": "Two-lobe figure-eight heuristic",
     "Coverage planning": "Lawn-mower polygon coverage",
+    "Preprocessing": "Uniform-time resampling",
 }
 
 # Streamlit provides container gaps, but no padding or metric typography controls.
@@ -117,7 +121,11 @@ def main() -> None:
                         f"Selected time range: {format_timestamp(start)} → {format_timestamp(end)}"
                     )
         st.subheader("Analysis")
-        functions = ["Coverage planning"] if is_area else list(ALGORITHMS)[:3]
+        functions = (
+            ["Coverage planning"]
+            if is_area
+            else [name for name in ALGORITHMS if name != "Coverage planning"]
+        )
         default_function = "Filtering" if dataset == "Noisy constant velocity" else "Simplification"
         st.session_state.setdefault(
             "function", "Coverage planning" if is_area else default_function
@@ -143,6 +151,19 @@ def main() -> None:
                 disabled=source == "CSV" and track is None,
             )
             st.caption("Keeps original samples and endpoints; selects triangles in XY space.")
+        elif function == "Preprocessing":
+            params["interval"] = st.number_input(
+                "Target interval (s)",
+                min_value=0.001,
+                value=1.0,
+                step=0.1,
+                format="%.3f",
+                key="resampling_interval",
+            )
+            st.caption(
+                "Linear XY interpolation. Both endpoints retained; "
+                "the final interval may be shorter."
+            )
         elif function == "Filtering":
             params["measurement_std"] = st.number_input(
                 "Measurement std (m)", 0.1, 20.0, 3.0, 0.1, key="measurement_std"
@@ -194,6 +215,8 @@ def main() -> None:
                     result = simplify_lttb(track, **params)
                 elif function == "Filtering":
                     result = kalman_cv(track, **params)
+                elif function == "Preprocessing":
+                    result = resample_uniform(track, **params)
                 else:
                     result = detect_figure_eight(track, **params)
             result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
@@ -232,6 +255,9 @@ def main() -> None:
                     st.columns(len(group), gap="xsmall"), group, strict=True
                 ):
                     column.metric(label, f"{value:,.2f}" if isinstance(value, float) else value)
+
+    if track is not None:
+        track_statistics_view(trajectory_statistics(track))
 
     events_tab, data_tab, diagnostics_tab = st.tabs(["Events", "Data", "Diagnostics"])
     timestamp_unit = (

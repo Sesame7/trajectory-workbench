@@ -61,11 +61,13 @@ trajectory-workbench/
 │   └── config.toml
 ├── core/
 │   ├── track.py
+│   ├── statistics.py
 │   └── result.py
 ├── algorithms/
 │   ├── simplification.py
 │   ├── filtering.py
 │   ├── patterns.py
+│   ├── resampling.py
 │   └── coverage.py
 ├── data/
 │   ├── csv_import.py
@@ -228,6 +230,37 @@ source file or sends it to an external import service. CSV parsing and validatio
 live in `data/csv_import.py`, independent of Streamlit. One track is displayed at
 a time; geographic projection, preprocessing and multi-track playback are outside
 this phase. The native Streamlit upload-size limit applies (200 MB by default).
+
+### Phase 1C-1: Statistics and resampling
+
+**Selected track statistics** below the plot/results describe the original selected
+synthetic or CSV track, independently of Run and playback. They show point count,
+start/end time, duration, path length, net displacement, mean/min/max sampling
+interval and mean/max speed, with explicit units. Mean speed is total path length
+divided by duration; max speed is the largest consecutive-sample distance/time.
+An existing `speed` column is not used. Empty/single-point inputs have zero duration
+and length, and unavailable intervals/speeds are reported as N/A.
+
+Choose **Function → Preprocessing → Uniform-time resampling**, set **Target interval
+(s)** and press **Run**. X/Y are linearly interpolated at times anchored to the first
+sample. Both original endpoints are retained exactly: if the duration is not a
+multiple of the target interval, the final interval is shorter. For example, a
+5-second track resampled every 2 seconds yields elapsed times `0, 2, 4, 5`.
+
+The original and resampled paths appear together on the same equal-scale plot,
+including during Playback. Result metrics report input/output counts, requested
+interval, actual mean/min/max output intervals and runtime. The Data tab contains
+the resampled track; Diagnostics describes the interpolation/endpoint policy.
+Changing inputs or interval hides stale results until Run, as in the existing demos.
+
+The reusable `trajectory_statistics` helper in `core/statistics.py` and
+`resample_uniform` in `algorithms/resampling.py` use the existing single-track
+validation and support numeric seconds and pandas datetimes. No input sorting,
+repair, smoothing or extrapolation occurs. Resampling retains `track_id` and the
+four core columns only; optional fields are omitted rather than assigned invented
+interpolation rules. Empty/single-point inputs retain their core rows. The UI
+accepts intervals of at least 1 ms; output is limited to 100,000 points, and intervals
+too small for the timestamp precision are rejected. No dependencies were added.
 
 ### Algorithm conventions and limits
 

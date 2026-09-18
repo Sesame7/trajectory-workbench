@@ -143,6 +143,7 @@ def trajectory_figure(
             names = {
                 "Simplification": "LTTB selection",
                 "Filtering": "Kalman estimate",
+                "Preprocessing": "Resampled trajectory",
                 "Pattern detection": (
                     "Detection input (smoothed)"
                     if result.metadata.get("smoothing_window", 1) > 1
@@ -155,7 +156,9 @@ def trajectory_figure(
                     names[function],
                     color=BLUE,
                     dash="dot" if function == "Pattern detection" else "solid",
-                    mode="lines+markers" if function == "Simplification" else "lines",
+                    mode="lines+markers"
+                    if function in {"Simplification", "Preprocessing"}
+                    else "lines",
                 )
             )
         if result.events is not None and not result.events.empty:
