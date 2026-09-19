@@ -11,6 +11,7 @@ from algorithms.filtering import kalman_cv
 from algorithms.patterns import detect_figure_eight
 from algorithms.resampling import resample_uniform
 from algorithms.simplification import simplify_lttb
+from algorithms.smoothing import smooth_moving_average, smooth_savgol
 from core.playback import format_timestamp
 from core.statistics import trajectory_statistics
 from data.csv_import import load_csv_trajectory
@@ -24,6 +25,7 @@ ALGORITHMS = {
     "Pattern detection": "Two-lobe figure-eight heuristic",
     "Coverage planning": "Lawn-mower polygon coverage",
     "Preprocessing": "Uniform-time resampling",
+    "Smoothing": "Moving Average",
 }
 
 # Streamlit provides container gaps, but no padding or metric typography controls.
@@ -133,7 +135,13 @@ def main() -> None:
         if st.session_state["function"] not in functions:
             st.session_state["function"] = functions[0]
         function = st.selectbox("Function", functions, key="function")
-        st.selectbox("Algorithm", [ALGORITHMS[function]], disabled=True)
+        algorithm = st.selectbox(
+            "Algorithm",
+            ["Moving Average", "Savitzky–Golay"]
+            if function == "Smoothing"
+            else [ALGORITHMS[function]],
+            disabled=function != "Smoothing",
+        )
         st.subheader("Parameters")
         params = {}
         if function == "Simplification":
@@ -163,6 +171,18 @@ def main() -> None:
             st.caption(
                 "Linear XY interpolation. Both endpoints retained; "
                 "the final interval may be shorter."
+            )
+        elif function == "Smoothing":
+            params["window_size"] = st.number_input(
+                "Window size (samples)", min_value=1, value=5, step=2, key="smoothing_window"
+            )
+            if algorithm == "Savitzky–Golay":
+                params["polynomial_order"] = st.number_input(
+                    "Polynomial order", min_value=0, value=2, step=1, key="polynomial_order"
+                )
+            st.caption(
+                "Odd window no larger than the track. Sample-index smoothing; "
+                "timestamps and XY endpoints retained."
             )
         elif function == "Filtering":
             params["measurement_std"] = st.number_input(
@@ -199,6 +219,7 @@ def main() -> None:
         import_id,
         tuple(dataset_params.items()),
         function,
+        algorithm,
         tuple(params.items()),
     )
     if run:
@@ -217,6 +238,12 @@ def main() -> None:
                     result = kalman_cv(track, **params)
                 elif function == "Preprocessing":
                     result = resample_uniform(track, **params)
+                elif function == "Smoothing":
+                    result = (
+                        smooth_moving_average(track, **params)
+                        if algorithm == "Moving Average"
+                        else smooth_savgol(track, **params)
+                    )
                 else:
                     result = detect_figure_eight(track, **params)
             result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
@@ -232,7 +259,7 @@ def main() -> None:
 
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
-        st.caption(f"V0.1 · {dataset} · {ALGORITHMS[function]} · Cartesian XY in metres")
+        st.caption(f"V0.1 · {dataset} · {algorithm} · Cartesian XY in metres")
         if import_error:
             st.error(f"CSV import failed: {import_error}")
         trajectory_view(

@@ -144,6 +144,7 @@ def trajectory_figure(
                 "Simplification": "LTTB selection",
                 "Filtering": "Kalman estimate",
                 "Preprocessing": "Resampled trajectory",
+                "Smoothing": "Smoothed trajectory",
                 "Pattern detection": (
                     "Detection input (smoothed)"
                     if result.metadata.get("smoothing_window", 1) > 1
@@ -157,7 +158,7 @@ def trajectory_figure(
                     color=BLUE,
                     dash="dot" if function == "Pattern detection" else "solid",
                     mode="lines+markers"
-                    if function in {"Simplification", "Preprocessing"}
+                    if function in {"Simplification", "Preprocessing", "Smoothing"}
                     else "lines",
                 )
             )

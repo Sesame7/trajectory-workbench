@@ -68,6 +68,7 @@ trajectory-workbench/
 │   ├── filtering.py
 │   ├── patterns.py
 │   ├── resampling.py
+│   ├── smoothing.py
 │   └── coverage.py
 ├── data/
 │   ├── csv_import.py
@@ -261,6 +262,39 @@ four core columns only; optional fields are omitted rather than assigned invente
 interpolation rules. Empty/single-point inputs retain their core rows. The UI
 accepts intervals of at least 1 ms; output is limited to 100,000 points, and intervals
 too small for the timestamp precision are rejected. No dependencies were added.
+
+### Phase 1C-2: Smoothing
+
+Choose **Function → Smoothing** for XY preprocessing, then select **Moving Average**
+or **Savitzky–Golay** in Algorithm and press **Run**. Both work with synthetic and
+selected CSV tracks. Moving Average exposes **Window size (samples)**;
+Savitzky–Golay also exposes **Polynomial order**. Windows must be positive odd
+integers no larger than the track. Polynomial order must be an integer from zero
+through window size minus one. Invalid combinations display an error; parameters
+are never silently adjusted. Empty tracks and oversized windows are rejected.
+Window 1 is identity (Savitzky–Golay requires order 0), including single-point tracks.
+
+The reusable `smooth_moving_average` and `smooth_savgol` functions in
+`algorithms/smoothing.py` smooth X and Y independently. Moving Average uses centered
+windows, averaging available samples where a window meets a boundary.
+Savitzky–Golay uses SciPy's `savgol_filter` with `mode="interp"`, fitting the first
+and last windows for edge values. **Both restore the original first and last XY
+positions after filtering.** Every timestamp, track ID and row order is preserved,
+including numeric timestamps and datetime timezones; input data is never modified.
+Only the four core columns are returned, avoiding stale optional velocity/speed fields.
+
+These are offline, sample-index filters: windows may use future samples, and irregular
+timestamps do not change their weights. They do not perform time-weighted smoothing
+or implicit resampling. Pinning endpoints retains any endpoint noise; Savitzky–Golay
+can overshoot and need not reduce path length. No automatic tuning is performed.
+
+Original and smoothed trajectories share the equal-scale plot and existing Playback.
+Playback reveals the already computed full-track result, with the current-position
+marker still on the original sample. Compact result metrics show input/output
+counts, path length before/after, mean Euclidean displacement from original samples
+(including endpoints), and runtime. Selected-track statistics continue to describe
+the input. Data contains the smoothed result; Diagnostics records the conventions.
+Changing method or parameters clears stale results. No dependencies were added.
 
 ### Algorithm conventions and limits
 

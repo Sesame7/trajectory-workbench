@@ -271,3 +271,49 @@ def test_csv_datetime_resampling_and_input_statistics(monkeypatch):
     output = app.dataframe[0].value
     assert output["timestamp"].dt.second.tolist() == [0, 2, 4, 5]
     assert any("Points: **3**" in c.value for c in app.caption)
+
+
+@pytest.mark.parametrize("source", ["Synthetic", "CSV"])
+def test_smoothing_methods_parameters_validation_and_playback(monkeypatch, source):
+    content = BytesIO(
+        b"track_id,timestamp,x,y\n"
+        b"a,2026-01-01T00:00:00Z,0,0\na,2026-01-01T00:00:02Z,3,4\n"
+        b"a,2026-01-01T00:00:05Z,3,10\na,2026-01-01T00:00:06Z,8,8\n"
+        b"a,2026-01-01T00:00:09Z,10,12\n"
+    )
+    monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: content)
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Data source").select(source).run()
+    widget(app.selectbox, "Function").select("Smoothing").run()
+    assert widget(app.selectbox, "Algorithm").value == "Moving Average"
+    assert not any(w.label == "Polynomial order" for w in app.number_input)
+    for method in ("Moving Average", "Savitzky–Golay"):
+        widget(app.selectbox, "Algorithm").select(method).run()
+        assert not app.metric
+        widget(app.button, "Run").click().run()
+        assert not app.exception
+        assert not app.error
+        assert widget(app.metric, "Output points").value == ("5" if source == "CSV" else "401")
+        chart = json.loads(app.get("plotly_chart")[0].proto.spec)
+        assert "Smoothed trajectory" in [trace["name"] for trace in chart["data"]]
+        widget(app.toggle, "Playback").set_value(True).run()
+        widget(app.button, "Next").click().run()
+        assert not app.exception
+        assert widget(app.metric, "Mean displacement (m)")
+    widget(app.number_input, "Polynomial order").set_value(5).run()
+    assert not app.metric
+    assert not widget(app.toggle, "Playback").value
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert "Polynomial order" in app.error[0].value
+    assert not app.metric
+    widget(app.selectbox, "Algorithm").select("Moving Average").run()
+    widget(app.number_input, "Window size (samples)").set_value(4).run()
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert "positive odd integer" in app.error[0].value
+    widget(app.selectbox, "Function").select("Preprocessing").run()
+    assert widget(app.selectbox, "Algorithm").value == "Uniform-time resampling"
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert not app.error
