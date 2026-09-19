@@ -93,6 +93,8 @@ def trajectory_figure(
             events = result.events
             if events is not None and "end_timestamp" in events:
                 events = events.loc[events["end_timestamp"] <= current_time].copy()
+            elif events is not None and function == "Outlier detection":
+                events = events.loc[events["timestamp"] <= current_time].copy()
             result = replace(
                 result,
                 tracks=history_until(result.tracks, current_time)
@@ -139,6 +141,12 @@ def trajectory_figure(
                         hovertemplate="%{text}<br>X: %{x:.2f} m<br>Y: %{y:.2f} m<extra></extra>",
                     )
                 )
+        elif function == "Outlier detection" and result.tracks is not None:
+            figure.add_trace(
+                _track_trace(
+                    result.tracks, "Retained samples (no repair)", color=BLUE, mode="markers"
+                )
+            )
         elif result.tracks is not None:
             names = {
                 "Simplification": "LTTB selection",
@@ -162,7 +170,23 @@ def trajectory_figure(
                     else "lines",
                 )
             )
-        if result.events is not None and not result.events.empty:
+        if (
+            result.events is not None
+            and not result.events.empty
+            and function == "Outlier detection"
+        ):
+            anomalies = _track_trace(
+                result.events, "Detected anomalies", color=ORANGE, mode="markers"
+            )
+            hover = anomalies.hovertemplate
+            assert isinstance(hover, str)  # _track_trace always sets one shared string template.
+            anomalies.update(
+                marker={"symbol": "x", "size": 12, "color": ORANGE},
+                text=result.events["rules"],
+                hovertemplate=hover.replace("<extra>", "<br>Rules: %{text}<extra>"),
+            )
+            figure.add_trace(anomalies)
+        elif result.events is not None and not result.events.empty:
             figure.add_trace(
                 go.Scatter(
                     x=result.events["x"],
@@ -199,7 +223,11 @@ def trajectory_figure(
                 current_positions(history), "Current position (sample)", color=BLUE, mode="markers"
             )
             marker.update(
-                marker={"size": 12, "symbol": "circle", "line": {"width": 2, "color": DARK}}
+                marker={
+                    "size": 18 if function == "Outlier detection" else 12,
+                    "symbol": "circle-open" if function == "Outlier detection" else "circle",
+                    "line": {"width": 2, "color": DARK},
+                }
             )
             figure.add_trace(marker)
         _set_playback_bounds(figure, full_track, full_result, area)

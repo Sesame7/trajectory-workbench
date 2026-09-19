@@ -4,7 +4,13 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import Polygon, box
 
-TRACK_DATASETS = ("Figure eight", "Noisy constant velocity", "Circle", "Open wave")
+TRACK_DATASETS = (
+    "Figure eight",
+    "Noisy constant velocity",
+    "Circle",
+    "Open wave",
+    "Position spike",
+)
 AREA_DATASETS = ("Rectangle", "Concave area", "Area with obstacle")
 
 
@@ -20,7 +26,7 @@ def generate_track(
     phase = 2.0 * np.pi * time / time[-1]
     if kind == "Figure eight":
         truth = np.column_stack((60 * np.sin(phase), 35 * np.sin(2 * phase)))
-    elif kind == "Noisy constant velocity":
+    elif kind in {"Noisy constant velocity", "Position spike"}:
         truth = np.column_stack((1.5 * time, 20 + 0.65 * time))
     elif kind == "Circle":
         truth = np.column_stack((50 * np.cos(phase), 50 * np.sin(phase)))
@@ -29,6 +35,8 @@ def generate_track(
     else:
         raise ValueError(f"Unknown trajectory dataset: {kind}")
     measured = truth + np.random.default_rng(seed).normal(0.0, noise_std, truth.shape)
+    if kind == "Position spike":
+        measured[points // 2] += (50.0, -40.0)
     return pd.DataFrame(
         {
             "track_id": kind.lower().replace(" ", "-"),

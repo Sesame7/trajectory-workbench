@@ -317,3 +317,38 @@ def test_smoothing_methods_parameters_validation_and_playback(monkeypatch, sourc
     widget(app.button, "Run").click().run()
     assert not app.exception
     assert not app.error
+
+
+def test_outlier_rules_cleaning_events_and_stale_results():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Synthetic dataset").select("Position spike").run()
+    widget(app.selectbox, "Function").select("Outlier detection").run()
+    assert widget(app.number_input, "Speed threshold (m/s)").disabled
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert not app.error
+    assert widget(app.metric, "Detected anomalies").value == "2"
+    assert len(app.dataframe[0].value) == 2  # Events
+    assert len(app.dataframe[1].value) == 401  # Original Data
+    widget(app.checkbox, "Show cleaned trajectory").set_value(True).run()
+    assert not app.metric
+    widget(app.button, "Run").click().run()
+    assert len(app.dataframe[1].value) == 399
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.slider, "Timeline (elapsed seconds)").set_value(60.0).run()
+    chart = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert "Detected anomalies" in [trace["name"] for trace in chart["data"]]
+    widget(app.checkbox, "Speed").set_value(True).run()
+    widget(app.checkbox, "Acceleration").set_value(True).run()
+    assert not app.metric
+    assert not widget(app.toggle, "Playback").value
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert widget(app.metric, "Max observed speed (m/s)")
+    assert widget(app.metric, "Max observed acceleration (m/s²)")
+    for label in ("Position jump", "Speed", "Acceleration"):
+        widget(app.checkbox, label).set_value(False).run()
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    assert "Enable at least one" in app.error[0].value
+    assert not app.metric

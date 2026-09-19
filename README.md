@@ -69,6 +69,7 @@ trajectory-workbench/
 │   ├── patterns.py
 │   ├── resampling.py
 │   ├── smoothing.py
+│   ├── outliers.py
 │   └── coverage.py
 ├── data/
 │   ├── csv_import.py
@@ -295,6 +296,46 @@ counts, path length before/after, mean Euclidean displacement from original samp
 (including endpoints), and runtime. Selected-track statistics continue to describe
 the input. Data contains the smoothed result; Diagnostics records the conventions.
 Changing method or parameters clears stale results. No dependencies were added.
+
+### Phase 1C-3: Outlier detection
+
+Choose **Function → Outlier detection**. Enable Position jump, Speed and/or
+Acceleration independently, set thresholds in m, m/s and m/s², then **Run**.
+At least one rule must be enabled; thresholds must be finite and non-negative.
+The reusable `detect_outliers` in `algorithms/outliers.py` validates one track and
+uses original timestamped XY data. Numeric seconds and pandas datetimes work alike.
+Existing optional speed/velocity columns do not drive detection.
+
+For sample `i`, position jump is the distance from `i-1` to `i`; speed is that
+distance divided by the actual time interval `dt[i]`. Acceleration is the norm of
+the change in consecutive **velocity vectors**, divided by their midpoint time
+separation `(dt[i-1] + dt[i]) / 2`, so turns as well as speed changes count.
+**The later sample `i` is flagged when any enabled threshold is strictly exceeded.**
+Acceleration uses three observations and flags the third. The first sample is
+never tested; the first two have no acceleration; the last can be flagged.
+Empty/single tracks have no detections, and unavailable maxima display N/A.
+
+Rules run once on original observations, with no recursive detection after removal.
+A spike can flag both its incoming and return segments, plus the following sample
+under acceleration. These flags identify threshold violations, not proof of which
+measurement caused them. Flags from multiple rules count as one anomalous sample.
+Events lists each flagged sample's zero-based input position, timestamp, XY, rules,
+and measured jump/speed/acceleration; Diagnostics records the thresholds/conventions.
+
+Orange X markers identify anomalies on the unchanged original plot. Enable **Show
+cleaned trajectory** and Run to obtain unchanged retained rows in Data, preserving
+timestamps, track IDs and other original columns. Retained samples appear as blue
+points, without new connecting lines across removed samples. No interpolation,
+resampling or repair is performed; the source is never modified. Playback clips
+original/retained samples and anomaly markers to the same timestamp, while its
+current-position marker continues to identify the latest original sample.
+Metrics show input/anomaly/retained counts, relevant original speed/acceleration
+maxima, and runtime; selected-track statistics still describe the original input.
+
+The deterministic **Position spike** synthetic dataset adds `(50, -40) m` to the
+middle sample of a constant-velocity track, retaining ground truth and seeded noise.
+Use its default 401 points with a 10 m jump threshold to see the spike and return
+sample flagged. Existing datasets, smoothing and resampling are unchanged.
 
 ### Algorithm conventions and limits
 

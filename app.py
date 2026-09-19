@@ -8,6 +8,7 @@ import streamlit as st
 
 from algorithms.coverage import plan_lawn_mower_coverage
 from algorithms.filtering import kalman_cv
+from algorithms.outliers import detect_outliers
 from algorithms.patterns import detect_figure_eight
 from algorithms.resampling import resample_uniform
 from algorithms.simplification import simplify_lttb
@@ -26,6 +27,7 @@ ALGORITHMS = {
     "Coverage planning": "Lawn-mower polygon coverage",
     "Preprocessing": "Uniform-time resampling",
     "Smoothing": "Moving Average",
+    "Outlier detection": "XY threshold rules",
 }
 
 # Streamlit provides container gaps, but no padding or metric typography controls.
@@ -184,6 +186,28 @@ def main() -> None:
                 "Odd window no larger than the track. Sample-index smoothing; "
                 "timestamps and XY endpoints retained."
             )
+        elif function == "Outlier detection":
+            for name, parameter, unit, default in (
+                ("Position jump", "jump_threshold", "m", 10.0),
+                ("Speed", "speed_threshold", "m/s", 20.0),
+                ("Acceleration", "acceleration_threshold", "m/s²", 10.0),
+            ):
+                enabled = st.checkbox(
+                    name, value=name == "Position jump", key=f"enable_{parameter}"
+                )
+                threshold = st.number_input(
+                    f"{name} threshold ({unit})",
+                    min_value=0.0,
+                    value=default,
+                    key=parameter,
+                    disabled=not enabled,
+                )
+                params[parameter] = threshold if enabled else None
+            params["clean"] = st.checkbox("Show cleaned trajectory", key="clean_outliers")
+            st.caption(
+                "Flags the later sample using original segments. Adjacent samples may be "
+                "flagged around a spike. Cleaning removes rows without repair."
+            )
         elif function == "Filtering":
             params["measurement_std"] = st.number_input(
                 "Measurement std (m)", 0.1, 20.0, 3.0, 0.1, key="measurement_std"
@@ -244,6 +268,8 @@ def main() -> None:
                         if algorithm == "Moving Average"
                         else smooth_savgol(track, **params)
                     )
+                elif function == "Outlier detection":
+                    result = detect_outliers(track, **params)
                 else:
                     result = detect_figure_eight(track, **params)
             result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
@@ -295,7 +321,10 @@ def main() -> None:
     with events_tab:
         if result is not None and result.events is not None and not result.events.empty:
             st.caption(
-                f"Event coordinates in m; start/end timestamps in {timestamp_unit}; "
+                f"Flagged samples · timestamp: {timestamp_unit} · jump: m · speed: m/s · "
+                "acceleration: m/s² · sample_position: zero-based input row."
+                if function == "Outlier detection"
+                else f"Event coordinates in m; start/end timestamps in {timestamp_unit}; "
                 "shape score is descriptive."
             )
             st.dataframe(result.events, hide_index=True, width="stretch")
@@ -306,6 +335,12 @@ def main() -> None:
                 else "Run an algorithm to inspect events."
             )
     with data_tab:
+        if function == "Outlier detection" and result is not None:
+            st.caption(
+                "Cleaned trajectory: retained rows only; no interpolation or repair."
+                if result.tracks is not None
+                else "Original rows. Enable Show cleaned trajectory and Run for retained rows."
+            )
         st.caption(
             f"Coordinates: m · Timestamp: {timestamp_unit} · Velocity and speed: m/s · "
             "Position uncertainty: m"
