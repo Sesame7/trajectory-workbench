@@ -83,6 +83,63 @@ def test_lttb_bucket_strategy_on_irregular_dataset():
     assert widget(app.selectbox, "Bucket strategy").value == "Equal sample count"
 
 
+@pytest.mark.parametrize("method", ["Alpha-Beta", "Kalman CV", "Kalman CA"])
+def test_state_estimation_synthetic_workflow_and_stale_results(method):
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Synthetic dataset").select(
+        "Constant acceleration" if method == "Kalman CA" else "Noisy constant velocity"
+    ).run()
+    widget(app.selectbox, "Function").select("State estimation").run()
+    widget(app.selectbox, "Algorithm").select(method).run()
+    widget(app.button, "Run").click().run()
+    assert not app.exception and not app.error
+    assert widget(app.metric, "Measurements").value == "401"
+    for name in [
+        "Position RMSE (m)",
+        "Velocity RMSE (m/s)",
+        "Mean position error (m)",
+        "Max position error (m)",
+        "Runtime (ms)",
+    ]:
+        assert widget(app.metric, name).value != "N/A"
+    chart = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert f"{method} estimate" in [trace["name"] for trace in chart["data"]]
+    assert "Ground truth" in [trace["name"] for trace in chart["data"]]
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    assert not app.exception
+    assert any("Current timestamp: 0.30 s" in caption.value for caption in app.caption)
+    widget(app.selectbox, "Algorithm").select(
+        "Kalman CV" if method != "Kalman CV" else "Alpha-Beta"
+    ).run()
+    assert not app.metric
+    assert not widget(app.toggle, "Playback").value
+
+
+@pytest.mark.parametrize("method", ["Alpha-Beta", "Kalman CV", "Kalman CA"])
+def test_state_estimation_csv_without_truth(method, monkeypatch):
+    content = BytesIO(b"track_id,timestamp,x,y\na,10,0,0\na,12,4,2\na,15,10,5\n")
+    monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: content)
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Data source").select("CSV").run()
+    widget(app.selectbox, "Function").select("State estimation").run()
+    widget(app.selectbox, "Algorithm").select(method).run()
+    widget(app.button, "Run").click().run()
+    assert not app.exception and not app.error
+    assert widget(app.metric, "Measurements").value == "3"
+    for name in [
+        "Position RMSE (m)",
+        "Velocity RMSE (m/s)",
+        "Mean position error (m)",
+        "Max position error (m)",
+    ]:
+        assert widget(app.metric, name).value == "N/A"
+    assert app.dataframe[0].value["timestamp"].tolist() == [10, 12, 15]
+    assert {"vx", "vy"}.issubset(app.dataframe[0].value.columns)
+    chart = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert "Ground truth" not in [trace["name"] for trace in chart["data"]]
+
+
 def test_preview_plots_have_equal_physical_axes_and_no_smoothing():
     for figure in [trajectory_figure(generate_track()), trajectory_figure(area=generate_area())]:
         plot = figure.to_plotly_json()

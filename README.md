@@ -4,7 +4,7 @@ Trajectory Workbench is a lightweight local web application for demonstrating an
 
 The project is intentionally simple. It is an engineering workbench for algorithm demonstration and experimentation, not a production distributed system.
 
-## Current capabilities — Phase 1
+## Current capabilities — Phase 2A-1
 
 Phase 1 extends the original V0.1 demonstrations with trajectory inspection and
 preprocessing in the same local Streamlit workbench:
@@ -15,10 +15,11 @@ preprocessing in the same local Streamlit workbench:
 - uniform-time resampling, Moving Average and Savitzky–Golay XY smoothing;
 - position-jump, speed and acceleration outlier rules with optional row removal;
 - existing LTTB, Kalman CV, figure-eight and polygon coverage demonstrations;
+- Alpha-Beta, Kalman CV and Kalman CA with shared state-estimation metrics;
 - compact metrics and Events/Data/Diagnostics, with deterministic automated tests.
 
 The package version remains `0.1.0` and the UI banner remains `V0.1`; these labels
-have not been advanced for the Phase 1 additions. Scope remains local Cartesian
+have not been advanced for the phase additions. Scope remains local Cartesian
 analysis of one selected track at a time, plus the existing polygon planning demos.
 
 ## Technology baseline
@@ -65,6 +66,7 @@ trajectory-workbench/
 ├── algorithms/
 │   ├── simplification.py
 │   ├── filtering.py
+│   ├── estimation.py
 │   ├── patterns.py
 │   ├── resampling.py
 │   ├── smoothing.py
@@ -364,6 +366,59 @@ The deterministic **Position spike** synthetic dataset adds `(50, -40) m` to the
 middle sample of a constant-velocity track, retaining ground truth and seeded noise.
 Use its default 401 points with a 10 m jump threshold to see the spike and return
 sample flagged. Existing datasets, smoothing and resampling are unchanged.
+
+### Phase 2A-1: State-estimation foundation
+
+Choose **Function → State estimation**, then **Alpha-Beta**, **Kalman CV** or
+**Kalman CA**, set the noise/gain parameters and **Run**. Each consumes the same
+timestamped XY measurements, preserving row order, track IDs and timestamps, and
+returns `x, y, vx, vy`; CA additionally returns `ax, ay`. Positions use metres,
+velocity m/s and acceleration m/s². Numeric seconds and datetime timestamps work
+alike, with the actual elapsed interval used at every update. The existing
+**Filtering → Constant-velocity Kalman filter** demo and its public `kalman_cv`
+function retain their behavior and legacy metrics.
+
+- **Alpha-Beta:** fixed position/velocity gains `alpha` and `beta`, each in `(0, 1]`.
+  Predict `p + v*dt`, correct position by `alpha*residual`, and correct velocity by
+  `beta*residual/dt`. Defaults are 0.35 and 0.08. The first measurement initializes
+  position; velocity starts at zero. Gains are not adjusted automatically for
+  changing sampling rates.
+- **Kalman CV:** uses the existing filter unchanged through a metrics adapter.
+  Measurement noise std is in m; continuous white-acceleration process noise std
+  is in m/s^1.5. Defaults remain 3 and 0.2 respectively.
+- **Kalman CA:** state `[x, y, vx, vy, ax, ay]` with a continuous white-jerk process
+  model. Measurement noise std is in m (default 3); jerk process noise std is the
+  square root of jerk spectral density in m/s^2.5 (default 0.02). Measurement std
+  must be positive; process noise can be zero. It starts at the first measurement
+  with zero velocity/acceleration and prior stds of 10 m/s and 1 m/s². Covariance
+  uses the Joseph update; matrices and initialization priors are not UI controls.
+
+Compare methods by running them individually on **Noisy constant velocity**.
+The new **Constant acceleration** scenario starts at `(0, 20) m`, with velocity
+`(1.5, 0.65) m/s` and acceleration `(0.04, -0.02) m/s²`, over 120 seconds. It defaults
+to 3 m seeded measurement noise and the CA workflow. All synthetic trajectories
+now supply analytical `x_true, y_true, vx_true, vy_true, ax_true, ay_true`, evaluated
+from their scenario equations at each timestamp. Truth is independent of noise;
+velocity is never obtained by differentiating positions. Existing sample positions,
+timestamps and seeded noise are unchanged.
+
+Compact metrics report sample count, position RMSE, velocity RMSE, mean/max
+position error and runtime. Errors are Euclidean vector errors over **all samples,
+including initialization**, with no warm-up exclusion. Truth is used only for
+scoring/plotting, never for estimator updates. Missing position or velocity truth
+pairs produce N/A for the corresponding metrics; CSV import keeps only the four
+core columns, so CSV estimates have no truth-based scores. Empty tracks return
+empty state columns and N/A errors; a single sample retains measured position
+with zero velocity (and zero CA acceleration).
+
+Measurements, available ground truth and the selected estimate share the existing
+equal-scale plot and Playback. Playback clips the precomputed causal estimates to
+the same timestamp, while the current-position marker remains on the latest
+measurement. Data contains state estimates and Kalman position uncertainty;
+Diagnostics records assumptions. These are filtering estimates, with no future
+prediction or multi-estimator overlay. Initial transients, noisy velocity estimates
+and model mismatch remain possible; neither fixed gains nor noise settings are
+automatically tuned. No dependencies were added.
 
 ### Algorithm conventions and limits
 

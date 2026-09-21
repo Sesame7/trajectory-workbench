@@ -70,7 +70,8 @@ def detect_figure_eight(
         return result
     window = min(smoothing_window, len(xy) if len(xy) % 2 else len(xy) - 1)
     if window >= 5:
-        xy = savgol_filter(xy, window, polyorder=2, axis=0, mode="interp")
+        # SciPy's return type also permits non-NumPy array backends.
+        xy = np.asarray(savgol_filter(xy, window, polyorder=2, axis=0, mode="interp"), dtype=float)
     diagnostic = track.copy()
     diagnostic[["x", "y"]] = xy
     result.tracks = diagnostic

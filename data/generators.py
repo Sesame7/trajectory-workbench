@@ -11,6 +11,7 @@ TRACK_DATASETS = (
     "Open wave",
     "Position spike",
     "Irregular sampling",
+    "Constant acceleration",
 )
 AREA_DATASETS = ("Rectangle", "Concave area", "Area with obstacle")
 
@@ -37,14 +38,33 @@ def generate_track(
             ),
         )
     phase = 2.0 * np.pi * time / time[-1]
+    omega = 2.0 * np.pi / time[-1]
     if kind == "Figure eight":
         truth = np.column_stack((60 * np.sin(phase), 35 * np.sin(2 * phase)))
+        velocity = np.column_stack((60 * omega * np.cos(phase), 70 * omega * np.cos(2 * phase)))
+        acceleration = np.column_stack(
+            (-60 * omega**2 * np.sin(phase), -140 * omega**2 * np.sin(2 * phase))
+        )
     elif kind in {"Noisy constant velocity", "Position spike"}:
         truth = np.column_stack((1.5 * time, 20 + 0.65 * time))
+        velocity = np.tile([1.5, 0.65], (points, 1))
+        acceleration = np.zeros((points, 2))
+    elif kind == "Constant acceleration":
+        acceleration = np.tile([0.04, -0.02], (points, 1))
+        velocity = np.array([1.5, 0.65]) + time[:, None] * acceleration
+        truth = (
+            np.array([0.0, 20.0])
+            + time[:, None] * np.array([1.5, 0.65])
+            + 0.5 * time[:, None] ** 2 * acceleration
+        )
     elif kind == "Circle":
         truth = np.column_stack((50 * np.cos(phase), 50 * np.sin(phase)))
+        velocity = np.column_stack((-50 * omega * np.sin(phase), 50 * omega * np.cos(phase)))
+        acceleration = -(omega**2) * truth
     elif kind in {"Open wave", "Irregular sampling"}:
         truth = np.column_stack((time, 25 * np.sin(2 * phase)))
+        velocity = np.column_stack((np.ones(points), 50 * omega * np.cos(2 * phase)))
+        acceleration = np.column_stack((np.zeros(points), -100 * omega**2 * np.sin(2 * phase)))
     else:
         raise ValueError(f"Unknown trajectory dataset: {kind}")
     measured = truth + np.random.default_rng(seed).normal(0.0, noise_std, truth.shape)
@@ -58,6 +78,10 @@ def generate_track(
             "y": measured[:, 1],
             "x_true": truth[:, 0],
             "y_true": truth[:, 1],
+            "vx_true": velocity[:, 0],
+            "vy_true": velocity[:, 1],
+            "ax_true": acceleration[:, 0],
+            "ay_true": acceleration[:, 1],
         }
     )
 

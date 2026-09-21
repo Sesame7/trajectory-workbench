@@ -109,8 +109,9 @@ def trajectory_figure(
         figure.add_trace(
             _track_trace(track, "Original / measurements", color=GRAY, mode="lines+markers")
         )
-        if {"x_true", "y_true"}.issubset(track.columns) and not np.allclose(
-            track[["x", "y"]], track[["x_true", "y_true"]]
+        if {"x_true", "y_true"}.issubset(track.columns) and (
+            function == "State estimation"
+            or not np.allclose(track[["x", "y"]], track[["x_true", "y_true"]])
         ):
             truth = track.copy()
             truth[["x", "y"]] = track[["x_true", "y_true"]].to_numpy()
@@ -151,6 +152,7 @@ def trajectory_figure(
             names = {
                 "Simplification": "LTTB selection",
                 "Filtering": "Kalman estimate",
+                "State estimation": f"{result.metadata.get('estimator', 'State')} estimate",
                 "Preprocessing": "Resampled trajectory",
                 "Smoothing": "Smoothed trajectory",
                 "Pattern detection": (

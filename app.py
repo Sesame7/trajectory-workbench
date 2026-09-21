@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from algorithms.coverage import plan_lawn_mower_coverage
+from algorithms.estimation import ESTIMATORS, alpha_beta, estimate_kalman_cv, kalman_ca
 from algorithms.filtering import kalman_cv
 from algorithms.outliers import detect_outliers
 from algorithms.patterns import detect_figure_eight
@@ -23,6 +24,7 @@ from ui.statistics import track_statistics_view
 ALGORITHMS = {
     "Simplification": "Largest Triangle Three Buckets (LTTB)",
     "Filtering": "Constant-velocity Kalman filter",
+    "State estimation": "Alpha-Beta",
     "Pattern detection": "Two-lobe figure-eight heuristic",
     "Coverage planning": "Lawn-mower polygon coverage",
     "Preprocessing": "Uniform-time resampling",
@@ -60,9 +62,13 @@ def dataset_changed() -> None:
         if dataset in AREA_DATASETS
         else "Filtering"
         if dataset == "Noisy constant velocity"
+        else "State estimation"
+        if dataset == "Constant acceleration"
         else "Simplification"
     )
-    st.session_state["noise_std"] = 3.0 if dataset == "Noisy constant velocity" else 0.3
+    st.session_state["noise_std"] = (
+        3.0 if dataset in {"Noisy constant velocity", "Constant acceleration"} else 0.3
+    )
 
 
 def main() -> None:
@@ -141,8 +147,11 @@ def main() -> None:
             "Algorithm",
             ["Moving Average", "Savitzky–Golay"]
             if function == "Smoothing"
+            else list(ESTIMATORS)
+            if function == "State estimation"
             else [ALGORITHMS[function]],
-            disabled=function != "Smoothing",
+            index=2 if function == "State estimation" and dataset == "Constant acceleration" else 0,
+            disabled=function not in {"Smoothing", "State estimation"},
         )
         st.subheader("Parameters")
         params = {}
@@ -211,14 +220,30 @@ def main() -> None:
                 "Flags the later sample using original segments. Adjacent samples may be "
                 "flagged around a spike. Cleaning removes rows without repair."
             )
-        elif function == "Filtering":
+        elif function == "State estimation" and algorithm == "Alpha-Beta":
+            params["alpha"] = st.number_input(
+                "Alpha (position gain)", 0.01, 1.0, 0.35, 0.01, key="alpha"
+            )
+            params["beta"] = st.number_input(
+                "Beta (velocity gain)", 0.01, 1.0, 0.08, 0.01, key="beta"
+            )
+            st.caption("Fixed gains; actual time intervals. Starts with zero velocity.")
+        elif function in {"Filtering", "State estimation"}:
             params["measurement_std"] = st.number_input(
                 "Measurement std (m)", 0.1, 20.0, 3.0, 0.1, key="measurement_std"
             )
-            params["acceleration_std"] = st.number_input(
-                "Process noise std (m/s^1.5)", 0.0, 5.0, 0.2, 0.05, key="acceleration_std"
-            )
-            st.caption("State: position and velocity. Process noise permits changes in velocity.")
+            if algorithm == "Kalman CA":
+                params["jerk_std"] = st.number_input(
+                    "Jerk process noise std (m/s^2.5)", 0.0, 5.0, 0.02, 0.01, key="jerk_std"
+                )
+                st.caption("Position, velocity and acceleration; actual time intervals.")
+            else:
+                params["acceleration_std"] = st.number_input(
+                    "Process noise std (m/s^1.5)", 0.0, 5.0, 0.2, 0.05, key="acceleration_std"
+                )
+                st.caption(
+                    "State: position and velocity. Process noise permits changes in velocity."
+                )
         elif function == "Pattern detection":
             params["closure_tolerance"] = st.slider("Maximum closure ratio", 0.01, 0.5, 0.15, 0.01)
             params["min_lobe_balance"] = st.slider("Minimum lobe area ratio", 0.05, 1.0, 0.25, 0.05)
@@ -263,6 +288,13 @@ def main() -> None:
                     result = simplify_lttb(track, **params)
                 elif function == "Filtering":
                     result = kalman_cv(track, **params)
+                elif function == "State estimation":
+                    if algorithm == "Alpha-Beta":
+                        result = alpha_beta(track, **params)
+                    elif algorithm == "Kalman CV":
+                        result = estimate_kalman_cv(track, **params)
+                    else:
+                        result = kalman_ca(track, **params)
                 elif function == "Preprocessing":
                     result = resample_uniform(track, **params)
                 elif function == "Smoothing":
@@ -346,7 +378,7 @@ def main() -> None:
             )
         st.caption(
             f"Coordinates: m · Timestamp: {timestamp_unit} · Velocity and speed: m/s · "
-            "Position uncertainty: m"
+            "Acceleration: m/s² · Position uncertainty: m"
         )
         if result is not None and result.tracks is not None:
             st.dataframe(result.tracks, hide_index=True, width="stretch")
