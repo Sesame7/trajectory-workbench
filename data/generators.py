@@ -10,6 +10,7 @@ TRACK_DATASETS = (
     "Circle",
     "Open wave",
     "Position spike",
+    "Irregular sampling",
 )
 AREA_DATASETS = ("Rectangle", "Concave area", "Area with obstacle")
 
@@ -23,6 +24,18 @@ def generate_track(
     if not np.isfinite(noise_std) or noise_std < 0:
         raise ValueError("noise_std must be finite and non-negative.")
     time = np.linspace(0.0, 120.0, points)
+    if kind == "Irregular sampling":
+        # Dense 0–20 s, sparse 20–45 s, then 80–120 s; no observations in (45, 80).
+        fraction = np.linspace(0.0, 1.0, points)
+        time = np.where(
+            fraction <= 0.7,
+            fraction * (20 / 0.7),
+            np.where(
+                fraction <= 0.8,
+                np.clip(20 + (fraction - 0.7) * 250, 20, 45),
+                80 + (fraction - 0.8) * 200,
+            ),
+        )
     phase = 2.0 * np.pi * time / time[-1]
     if kind == "Figure eight":
         truth = np.column_stack((60 * np.sin(phase), 35 * np.sin(2 * phase)))
@@ -30,7 +43,7 @@ def generate_track(
         truth = np.column_stack((1.5 * time, 20 + 0.65 * time))
     elif kind == "Circle":
         truth = np.column_stack((50 * np.cos(phase), 50 * np.sin(phase)))
-    elif kind == "Open wave":
+    elif kind in {"Open wave", "Irregular sampling"}:
         truth = np.column_stack((time, 25 * np.sin(2 * phase)))
     else:
         raise ValueError(f"Unknown trajectory dataset: {kind}")

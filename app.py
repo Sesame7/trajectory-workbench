@@ -11,7 +11,7 @@ from algorithms.filtering import kalman_cv
 from algorithms.outliers import detect_outliers
 from algorithms.patterns import detect_figure_eight
 from algorithms.resampling import resample_uniform
-from algorithms.simplification import simplify_lttb
+from algorithms.simplification import BUCKET_STRATEGIES, simplify_lttb
 from algorithms.smoothing import smooth_moving_average, smooth_savgol
 from core.playback import format_timestamp
 from core.statistics import trajectory_statistics
@@ -159,6 +159,9 @@ def main() -> None:
                 step=1,
                 key="target_points",
                 disabled=source == "CSV" and track is None,
+            )
+            params["bucket_strategy"] = st.selectbox(
+                "Bucket strategy", BUCKET_STRATEGIES, key="bucket_strategy"
             )
             st.caption("Keeps original samples and endpoints; selects triangles in XY space.")
         elif function == "Preprocessing":

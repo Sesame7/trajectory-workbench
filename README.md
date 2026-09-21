@@ -4,24 +4,22 @@ Trajectory Workbench is a lightweight local web application for demonstrating an
 
 The project is intentionally simple. It is an engineering workbench for algorithm demonstration and experimentation, not a production distributed system.
 
-## V0.1 goals
+## Current capabilities — Phase 1
 
-V0.1 must provide a small but complete end-to-end application that can:
+Phase 1 extends the original V0.1 demonstrations with trajectory inspection and
+preprocessing in the same local Streamlit workbench:
 
-- start locally with Streamlit;
-- load at least one deterministic synthetic trajectory dataset;
-- display trajectories on an equal-scale 2D Cartesian plot;
-- let the user select a function, algorithm, and parameters from a consistent sidebar;
-- run and visualize four representative algorithm demos:
-  - LTTB trajectory simplification;
-  - constant-velocity Kalman filtering;
-  - figure-eight trajectory pattern detection;
-  - lawn-mower coverage planning for a polygonal area;
-- display relevant metrics, events, tables, or diagnostics below the main visualization;
-- include deterministic tests for the core algorithms;
-- document setup and launch steps clearly.
+- deterministic synthetic datasets and local CSV import with single-track selection;
+- equal-scale Cartesian XY plots and timestamp-based playback/timeline controls;
+- selected-track statistics for time, distance, sampling intervals and speed;
+- uniform-time resampling, Moving Average and Savitzky–Golay XY smoothing;
+- position-jump, speed and acceleration outlier rules with optional row removal;
+- existing LTTB, Kalman CV, figure-eight and polygon coverage demonstrations;
+- compact metrics and Events/Data/Diagnostics, with deterministic automated tests.
 
-Do not expand V0.1 beyond these acceptance criteria unless required to make the defined demos work correctly.
+The package version remains `0.1.0` and the UI banner remains `V0.1`; these labels
+have not been advanced for the Phase 1 additions. Scope remains local Cartesian
+analysis of one selected track at a time, plus the existing polygon planning demos.
 
 ## Technology baseline
 
@@ -36,7 +34,7 @@ Do not expand V0.1 beyond these acceptance criteria unless required to make the 
 - Lint/format: Ruff
 - Type checking: Pyright/Pylance-compatible type hints
 
-No database, authentication, REST API, frontend framework, GPU dependency, message queue, or plugin framework is required for V0.1.
+No database, authentication, REST API, frontend framework, GPU dependency, message queue, or plugin framework is required.
 
 ## Platform
 
@@ -45,7 +43,7 @@ Primary development and validation target:
 - Windows 10/11 x64
 - CPython 3.14.x, standard GIL build
 
-The application should remain portable where practical, but Windows is the first-class target for V0.1.
+Windows is the primary validation target; the application remains portable where practical.
 
 ## Project structure
 
@@ -61,6 +59,7 @@ trajectory-workbench/
 │   └── config.toml
 ├── core/
 │   ├── track.py
+│   ├── playback.py
 │   ├── statistics.py
 │   └── result.py
 ├── algorithms/
@@ -73,18 +72,22 @@ trajectory-workbench/
 │   └── coverage.py
 ├── data/
 │   ├── csv_import.py
-│   ├── generators.py
+│   └── generators.py
+├── ui/
+│   ├── playback.py
+│   └── statistics.py
 ├── visualization/
 │   └── trajectory_plot.py
 └── tests/
 ```
 
 Data generation, algorithms, plotting, and the Streamlit UI are separate modules.
-The V0.1 datasets are generated locally; no downloads or external services are needed.
+Synthetic datasets are generated locally; CSV files are supplied by the user.
+No dataset downloads or external services are needed.
 
 ## Core data model
 
-The common trajectory representation should be a pandas `DataFrame` containing at least:
+The common trajectory representation is a pandas `DataFrame` containing at least:
 
 - `track_id`
 - `timestamp`
@@ -105,25 +108,10 @@ Polygonal planning areas should use Shapely geometry.
 
 ## Result model
 
-A lightweight shared result object is encouraged so the UI can render different algorithms consistently. A suitable starting point is:
-
-```python
-from dataclasses import dataclass, field
-from typing import Any
-
-import pandas as pd
-
-
-@dataclass(slots=True)
-class AlgorithmResult:
-    tracks: pd.DataFrame | None = None
-    events: pd.DataFrame | None = None
-    metrics: dict[str, float | int | str] = field(default_factory=dict)
-    geometry: Any | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
-```
-
-Keep it lightweight. Do not build a large class hierarchy around it.
+`core/result.py` defines the shared `AlgorithmResult` dataclass. It contains optional
+track/event DataFrames, a metrics dictionary, a dictionary of named Shapely
+geometries, and metadata. Algorithms return these results without importing
+Streamlit or Plotly; the UI and visualization helpers render them consistently.
 
 ## Setup
 
@@ -147,13 +135,18 @@ above also work when PowerShell blocks activation scripts. On macOS/Linux, use
 ```
 
 Open [the local workbench](http://localhost:8501). Stop the server with `Ctrl+C`.
-The sidebar follows **Dataset → Function → Algorithm → Parameters → Run / Reset**.
-Changing controls displays a preview until you press **Run** again, so previous
+The sidebar groups **Controls → Data / Analysis / Parameters**. Choose Synthetic
+or CSV in Data, then a dataset or uploaded track; choose Function and Algorithm
+under Analysis, set Parameters, and press **Run**. Polygon datasets expose coverage
+planning; trajectory datasets and CSV tracks expose the trajectory functions.
+Changing analysis inputs displays a preview until you press **Run** again, so previous
 results are never shown against new inputs. **Reset** restores the initial demo.
+Each analysis runs on the selected original input; results are not automatically
+chained into subsequent preprocessing or analysis operations.
 Use Plotly's toolbar or wheel to zoom, drag to pan, and double-click to reset the
-view. XY axes use equal scale, in metres; timestamps are in seconds.
+view. XY axes use equal scale, in metres; timestamps are numeric seconds or datetimes.
 
-### Four demonstrations
+### Original V0.1 demonstrations
 
 | Demo | Dataset and function | What to inspect |
 | --- | --- | --- |
@@ -165,6 +158,39 @@ view. XY axes use equal scale, in metres; timestamps are in seconds.
 Metrics remain directly below the plot. **Events**, **Data** and **Diagnostics**
 tabs expose event intervals, processed samples and algorithm assumptions. All
 randomness is controlled by the visible seed; the default is `7`.
+
+### LTTB bucket strategies
+
+Under **Simplification**, set **Target points** and choose **Bucket strategy**:
+
+- **Equal sample count** is the unchanged standard/default XY LTTB behavior.
+- **Equal time span (exact count)** is a **project-specific time-balanced LTTB
+  variant**, not a claim of a new original algorithm. It divides the range from
+  the first interior timestamp to the last interior timestamp into `N-2` equal-time
+  buckets. Buckets include their left boundary; only the last includes its right
+  boundary. Each occupied bucket selects the largest XY triangle using the previous
+  selection and the next occupied bucket's XY centroid (or the final endpoint).
+  Empty buckets are skipped initially. Their missing quota is filled repeatedly
+  from the largest temporal gap between selected samples that still contains
+  unselected rows, choosing the largest XY triangle against that gap's endpoints.
+  Initial bucket selections are retained. Equal gaps favor the earlier gap;
+  equal triangle areas favor the earlier sample.
+
+Both strategies preserve endpoints, original rows/columns and timestamp order,
+without interpolation. They return exactly `min(N, input count)` rows; `N` must be
+at least 2. Requests at or above input size return an unchanged copy. Numeric
+seconds and datetime timestamps are supported. Existing simplification metrics
+are retained, with mean/max selected sampling intervals in seconds (N/A below two
+points). Mean interval is fixed by duration and output count, so it is the same
+for both strategies at the same target count.
+
+Compare both strategies on **Irregular sampling → Simplification**, using the same
+target count and noise/seed. This deterministic wave has dense observations at
+0–20 s, sparse observations at 20–45 s, a gap with no observations between 45 and
+80 s, then observations through 120 s. The selected path and original appear on
+the existing equal-scale plot and share Playback. Actual observation gaps cannot
+be filled without inventing samples; neither strategy guarantees a geometric error
+bound or a maximum selected time interval.
 
 ### Phase 1A: Playback / Timeline
 
@@ -178,8 +204,9 @@ end starts again from the beginning.
 
 Playback uses actual timestamp differences and elapsed wall time. Streamlit
 refreshes only the plot/control fragment about five times per second while playing;
-it does not rerun algorithms or use a blocking loop. Samples are not interpolated:
-the marker holds at the most recent observation during gaps. Coverage routes can
+it does not rerun algorithms or use a blocking loop. Playback itself does not
+interpolate positions: the marker holds at the most recent observation during gaps.
+Resampling is a separate operation that explicitly interpolates X/Y. Coverage routes can
 also be inspected after Run; their sparse vertices therefore produce larger jumps.
 Axes retain full-trajectory bounds and equal XY scale while playing.
 
@@ -192,8 +219,8 @@ stops playback and restores the static view.
 
 `core/playback.py` contains the UI-independent clock, numeric/datetime timeline,
 timestamp slicing and latest-position helpers. The shared timeline can combine
-staggered tracks for future workflows; the current UI still uses the existing
-single-trajectory demos. `ui/playback.py` owns only Streamlit interaction and timer
+staggered tracks for future workflows; the current UI displays one selected track
+and its result. `ui/playback.py` owns only Streamlit interaction and timer
 state. Playback is local-session inspection, not a real-time replay guarantee;
 browser/server scheduling can skip intermediate display frames.
 
@@ -223,15 +250,16 @@ are ignored in this phase; only the four core columns are imported.
 Use **Selected track** for multi-track files. The sidebar shows total rows, track
 count, selected row count and selected time range. The selected track is available
 immediately for the equal-scale plot and Playback, and supports the existing
-simplification, filtering and pattern-detection workflows through **Run**. File or
+simplification, filtering, pattern detection, resampling, smoothing and outlier
+detection workflows through **Run**, with statistics shown immediately. File or
 track changes reset playback and hide results from other inputs. The Data and
 Events tabs label datetime values as UTC.
 
 The local Streamlit process reads the file into memory; it never modifies the
 source file or sends it to an external import service. CSV parsing and validation
-live in `data/csv_import.py`, independent of Streamlit. One track is displayed at
-a time; geographic projection, preprocessing and multi-track playback are outside
-this phase. The native Streamlit upload-size limit applies (200 MB by default).
+live in `data/csv_import.py`, independent of Streamlit. Geographic projection,
+live ingestion and multi-track playback remain outside Phase 1. The native
+Streamlit upload-size limit applies (200 MB by default); an empty CSV is rejected.
 
 ### Phase 1C-1: Statistics and resampling
 
@@ -343,7 +371,7 @@ sample flagged. Existing datasets, smoothing and resampling are unchanged.
   `x`, `y`. Coordinates must be finite; timestamps must be strictly increasing
   numeric seconds or pandas datetimes. Empty/short tracks have explicit behavior.
   The synthetic data also carries `x_true` and `y_true` for error comparison.
-- **LTTB:** buckets follow time order, while triangle areas use physical XY.
+- **LTTB:** equal-sample or equal-time buckets follow time order, while triangle areas use physical XY.
   X may be non-monotonic. Output contains original rows, including the endpoints;
   requesting more points than the input returns an unchanged copy. This method
   does not guarantee a geometric error bound.
@@ -373,22 +401,30 @@ sample flagged. Existing datasets, smoothing and resampling are unchanged.
   corners may remain uncovered, and the measured percentage reports that.
   Inputs creating more than 2,000 lanes are rejected to bound this local demo.
 
-## Test
+## Quality checks
+
+The setup command installs pytest and Ruff through `.[dev]`. Pyright is a separate
+development tool and is not included in that extra. If needed, install it with
+`.\.venv\Scripts\python.exe -m pip install pyright`, then run from the project root:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
-```
-
-## Lint
-
-```powershell
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
+.\.venv\Scripts\python.exe -m pyright --pythonpath .\.venv\Scripts\python.exe app.py algorithms core data ui visualization tests
 ```
+
+The explicit Pyright targets exclude local preview artifacts. No shared Pyright
+configuration is checked in. Phase 1 type verification used Pyright with Pylance's
+bundled third-party stubs; standalone Pyright can report different library typing
+diagnostics when those stubs are absent. Use the same interpreter and stub set when
+comparing results.
 
 Tests cover deterministic algorithm behavior, invalid/short inputs, Kalman RMSE
 improvement and a closed-form update, positive/negative pattern examples, polygon
-containment/spacing, equal plot scale, and all four workflows with Streamlit AppTest.
+containment/spacing, CSV validation, numeric/datetime playback, statistics,
+resampling, both smoothers, outlier rules/cleaning, and Streamlit workflows.
+Browser verification exercises plots, playback and file uploads separately.
 
 ## Development guidance
 
@@ -396,5 +432,5 @@ Before implementing or modifying the project:
 
 1. Read `AGENTS.md` for engineering and autonomy rules.
 2. Read `DESIGN.md` before changing UI or visualization behavior.
-3. Keep V0.1 scope constrained to the acceptance criteria above.
+3. Keep changes within the explicitly requested phase; preserve the existing demos.
 4. Prefer the simplest implementation that is correct, testable, and easy to demonstrate.

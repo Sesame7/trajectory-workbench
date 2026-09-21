@@ -61,6 +61,28 @@ def test_changed_controls_hide_stale_results_and_reset_defaults():
     assert not app.metric
 
 
+def test_lttb_bucket_strategy_on_irregular_dataset():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Synthetic dataset").select("Irregular sampling").run()
+    assert widget(app.selectbox, "Bucket strategy").value == "Equal sample count"
+    widget(app.button, "Run").click().run()
+    assert widget(app.metric, "Output points").value == "60"
+    widget(app.selectbox, "Bucket strategy").select("Equal time span (exact count)").run()
+    assert not app.metric
+    widget(app.button, "Run").click().run()
+    assert not app.exception and not app.error
+    assert widget(app.metric, "Output points").value == "60"
+    assert widget(app.metric, "Mean selected interval (s)").value == "2.03"
+    assert widget(app.metric, "Max selected interval (s)")
+    chart = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert chart["layout"]["yaxis"]["scaleanchor"] == "x"
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.slider, "Timeline (elapsed seconds)").set_value(90.0).run()
+    assert not app.exception
+    widget(app.button, "Reset").click().run()
+    assert widget(app.selectbox, "Bucket strategy").value == "Equal sample count"
+
+
 def test_preview_plots_have_equal_physical_axes_and_no_smoothing():
     for figure in [trajectory_figure(generate_track()), trajectory_figure(area=generate_area())]:
         plot = figure.to_plotly_json()
