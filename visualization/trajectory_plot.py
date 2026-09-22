@@ -86,6 +86,7 @@ def trajectory_figure(
     function: str = "Simplification",
     current_time: Timestamp | None = None,
     comparison: dict[str, AlgorithmResult] | None = None,
+    prediction: pd.DataFrame | None = None,
 ) -> go.Figure:
     full_track, full_result = track, result
     if current_time is not None:
@@ -218,6 +219,10 @@ def trajectory_figure(
                 )
                 color, dash = styles[name]
                 figure.add_trace(_track_trace(history, f"{name} estimate", color=color, dash=dash))
+    if prediction is not None and function == "State estimation" and comparison is None:
+        figure.add_trace(_track_trace(prediction, "Prediction", color=BLUE, dash="dash"))
+    else:
+        prediction = None
     figure.update_layout(
         template="plotly_white",
         height=560,
@@ -249,7 +254,7 @@ def trajectory_figure(
                 }
             )
             figure.add_trace(marker)
-        _set_playback_bounds(figure, full_track, full_result, area, comparison)
+        _set_playback_bounds(figure, full_track, full_result, area, comparison, prediction)
         figure.update_layout(uirevision="playback")
     return figure
 
@@ -260,6 +265,7 @@ def _set_playback_bounds(
     result: AlgorithmResult | None,
     area: Polygon | None,
     comparison: dict[str, AlgorithmResult] | None = None,
+    prediction: pd.DataFrame | None = None,
 ) -> None:
     """Use full-run bounds so revealing samples doesn't pan/zoom the viewport each tick."""
     coordinates = []
@@ -274,6 +280,8 @@ def _set_playback_bounds(
             coordinates.append(estimate.tracks[["x", "y"]].to_numpy(float))
     if area is not None:
         coordinates.append(np.asarray(area.exterior.coords)[:, :2])
+    if prediction is not None and not prediction.empty:
+        coordinates.append(prediction[["x", "y"]].to_numpy(float))
     if coordinates:
         xy = np.concatenate(coordinates)
         low, high = xy.min(axis=0), xy.max(axis=0)

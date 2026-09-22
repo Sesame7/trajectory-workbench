@@ -281,6 +281,21 @@ def main() -> None:
             params["angle_degrees"] = st.slider("Sweep angle (°)", 0, 179, 0)
             params["speed"] = st.number_input("Travel speed (m/s)", 0.1, 20.0, 5.0, 0.1)
             st.caption("Point vehicle; turns may follow boundaries. No turn radius or clearance.")
+        prediction_horizon = None
+        if function == "State estimation" and not compare:
+            show_prediction = st.checkbox("Show prediction", key="show_prediction")
+            horizon = st.number_input(
+                "Prediction horizon (seconds)",
+                min_value=0.1,
+                max_value=60.0,
+                value=10.0,
+                step=0.5,
+                key="prediction_horizon",
+                disabled=not show_prediction,
+                help="Projects the current estimated state forward without future measurements.",
+            )
+            if show_prediction:
+                prediction_horizon = horizon
         run = st.button(
             "Run", type="primary", width="stretch", disabled=source == "CSV" and track is None
         )
@@ -355,7 +370,7 @@ def main() -> None:
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
         title_algorithm = "Estimator comparison" if compare else algorithm
-        st.caption(f"Phase 2A-2 · {dataset} · {title_algorithm} · Cartesian XY in metres")
+        st.caption(f"Phase 2B-1 · {dataset} · {title_algorithm} · Cartesian XY in metres")
         if import_error:
             st.error(f"CSV import failed: {import_error}")
         trajectory_view(
@@ -363,6 +378,7 @@ def main() -> None:
             area=area,
             result=result,
             comparison=comparison,
+            prediction_horizon=prediction_horizon,
             function=function,
             revision=(signature, id(result), id(comparison)),
         )

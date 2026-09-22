@@ -4,10 +4,10 @@ Trajectory Workbench is a lightweight local web application for demonstrating an
 
 The project is intentionally simple. It is an engineering workbench for algorithm demonstration and experimentation, not a production distributed system.
 
-## Current capabilities — Phase 2A-2
+## Current capabilities — Phase 2B-1
 
-Phases 1 and 2A extend the original V0.1 demonstrations with trajectory inspection,
-preprocessing, state estimation and comparison in the same local Streamlit workbench:
+Phases 1 and 2 extend the original V0.1 demonstrations with trajectory inspection,
+preprocessing, state estimation, comparison and prediction in the same local Streamlit workbench:
 
 - deterministic synthetic datasets and local CSV import with single-track selection;
 - equal-scale Cartesian XY plots and timestamp-based playback/timeline controls;
@@ -17,13 +17,13 @@ preprocessing, state estimation and comparison in the same local Streamlit workb
 - existing LTTB, Kalman CV, figure-eight and polygon coverage demonstrations;
 - Alpha-Beta, Kalman CV and Kalman CA with shared state-estimation metrics;
 - a piecewise maneuver scenario and optional three-estimator comparison;
+- causal short-term CV/CA prediction from the selected estimator, including during playback;
 - compact metrics and Events/Data/Diagnostics, with deterministic automated tests.
 
-The UI identifies the current development milestone as **Phase 2A-2**. Package
+The UI identifies the current development milestone as **Phase 2B-1**. Package
 metadata remains `0.1.0`, matching the existing `v0.1.0` release tag; the additions
 since that release are documented here. **0.2.0 is recommended for the next release**
-to reflect the expanded capabilities; this maintenance audit does not create a
-release or tag. Scope remains local Cartesian analysis of one selected track at a
+to reflect the expanded capabilities. Scope remains local Cartesian analysis of one selected track at a
 time, plus the existing polygon planning demos.
 
 ## Technology baseline
@@ -74,6 +74,7 @@ trajectory-workbench/
 │   ├── simplification.py
 │   ├── filtering.py
 │   ├── estimation.py
+│   ├── prediction.py
 │   ├── patterns.py
 │   ├── resampling.py
 │   ├── smoothing.py
@@ -95,6 +96,7 @@ trajectory-workbench/
     ├── test_estimation.py
     ├── test_outliers.py
     ├── test_playback.py
+    ├── test_prediction.py
     ├── test_resampling.py
     ├── test_smoothing.py
     └── test_time_lttb.py
@@ -439,8 +441,8 @@ Measurements, available ground truth and the selected estimate share the existin
 equal-scale plot and Playback. Playback clips the precomputed causal estimates to
 the same timestamp, while the current-position marker remains on the latest
 measurement. Data contains state estimates and Kalman position uncertainty;
-Diagnostics records assumptions. These are filtering estimates, with no future
-prediction. Single-estimator mode displays only the selected estimate. Initial
+Diagnostics records assumptions. These are filtering estimates; the optional
+Phase 2B-1 prediction overlay is described below. Single-estimator mode uses only the selected estimate. Initial
 transients, noisy velocity estimates and model mismatch remain possible; neither
 fixed gains nor noise settings are automatically tuned. No dependencies were added.
 
@@ -483,7 +485,41 @@ full-run axis bounds and metrics fixed. The current-position marker stays on the
 latest measurement. Data contains all output rows with an `estimator` column;
 Diagnostics contains each estimator's existing assumptions. Comparison also works
 on other synthetic tracks and selected CSV tracks. It is a single-track comparison,
-with no tuning, prediction or additional motion models. No dependencies were added.
+with no tuning, prediction overlay or additional motion models. No dependencies were added.
+
+### Phase 2B-1: Short-term state prediction
+
+In **State estimation**, with comparison disabled, enable **Show prediction** and
+set **Prediction horizon (seconds)** (0.1–60 s, default 10 s). Run the estimator
+as usual. Prediction controls update the overlay immediately without rerunning the
+estimator, discarding its results or resetting the playback position. The existing
+comparison and legacy Filtering workflows have no prediction controls or overlays.
+
+The dashed blue **Prediction** starts at the final estimated state in static mode,
+or at the current playback timestamp. Alpha-Beta and Kalman CV use constant velocity
+(`p + v*dt`); Kalman CA uses constant acceleration (`p + v*dt + a*dt²/2`). Between
+observations, the latest state at/before the playback time is propagated to that
+exact time using the same model. No future measurements or future estimated states
+are used, and no interpolation between estimator states occurs. Numeric seconds,
+datetime timestamps, timezones and track IDs are retained. The independent helper
+in `algorithms/prediction.py` returns an `AlgorithmResult` with 51 display samples,
+including the origin and horizon endpoint; display resolution is not a tuning control.
+
+A compact caption next to the timeline shows prediction origin/end timestamps and
+**Endpoint prediction error**, in metres. Scoring uses `x_true/y_true` only, with
+linear interpolation between recorded truth timestamps and exact values at recorded
+times. It is an approximation between samples, never truth extrapolation or an input
+to prediction. Error is N/A without truth (including CSV) or outside its recorded
+interval. Static prediction normally ends beyond the dataset and therefore shows N/A;
+use Playback to inspect forecasts within the truth interval.
+
+Estimator Metrics/Data/Diagnostics still describe the full estimation run; the
+prediction caption follows the playback time. XY scale remains equal. Playback
+bounds include the displayed prediction and may expand to keep it visible. A single
+initialized sample is usable (zero estimator velocity/acceleration); empty estimates
+cannot predict. Prediction holds the selected motion model fixed, without uncertainty
+bands, automatic tuning, coasting logic or rolling forecast benchmarks. Model mismatch
+and initialization error can dominate longer horizons. No dependencies were added.
 
 ### Algorithm conventions and limits
 
@@ -545,7 +581,8 @@ Tests cover deterministic algorithm behavior, invalid/short inputs, Kalman RMSE
 improvement and a closed-form update, positive/negative pattern examples, polygon
 containment/spacing, CSV validation, numeric/datetime playback, statistics,
 resampling, both smoothers, outlier rules/cleaning, analytical maneuver continuity,
-all three estimators, identical-input comparison and Streamlit workflows.
+all three estimators, identical-input comparison, causal CV/CA prediction, endpoint
+truth scoring and Streamlit workflows.
 Browser verification exercises plots, playback and file uploads separately.
 
 The legacy **Filtering** workflow calls `algorithms/filtering.py::kalman_cv`.

@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 from shapely.geometry import Polygon
 
+from algorithms.prediction import predict_state, prediction_endpoint_error
 from core.playback import PlaybackState, Timeline, format_timestamp
 from core.result import AlgorithmResult
 from visualization.trajectory_plot import trajectory_figure
@@ -19,6 +20,7 @@ def trajectory_view(
     function: str,
     revision: object,
     comparison: dict[str, AlgorithmResult] | None = None,
+    prediction_horizon: float | None = None,
     key: str = "trajectory",
 ) -> None:
     """Render the plot and its controls without recomputing algorithms during playback."""
@@ -76,6 +78,27 @@ def trajectory_view(
             st.rerun()
         active = st.session_state[mode_state_key] and timeline is not None
         timestamp = timeline.timestamp_at(clock.position) if active and timeline else None
+        prediction = None
+        prediction_error = None
+        prediction_failure = None
+        if (
+            prediction_horizon is not None
+            and function == "State estimation"
+            and comparison is None
+            and result is not None
+            and result.tracks is not None
+        ):
+            try:
+                prediction = predict_state(
+                    result.tracks,
+                    estimator=result.metadata["estimator"],
+                    horizon=prediction_horizon,
+                    reference_time=timestamp,
+                ).tracks
+                assert prediction is not None
+                prediction_error = prediction_endpoint_error(prediction, track)
+            except ValueError as exc:
+                prediction_failure = str(exc)
         st.plotly_chart(
             trajectory_figure(
                 track,
@@ -84,6 +107,7 @@ def trajectory_view(
                 comparison=comparison,
                 function=function,
                 current_time=timestamp,
+                prediction=prediction,
             ),
             width="stretch",
             config={"scrollZoom": True, "displaylogo": False},
@@ -144,11 +168,28 @@ def trajectory_view(
                     help="Pause to seek. Previous / Next also pause at a recorded sample.",
                 )
                 assert timestamp is not None
+                summary = (
+                    "Estimator metrics summarize the full run; prediction follows this time."
+                    if prediction is not None
+                    else "Results below summarize the full run."
+                )
                 st.caption(
                     f"Current timestamp: {format_timestamp(timestamp)} · "
-                    "Position: latest recorded sample · Results below summarize the full run."
+                    f"Position: latest recorded sample · {summary}"
                 )
             else:
                 st.toggle("Playback", key=mode_key, on_change=change_mode)
+        if prediction_failure:
+            st.error(prediction_failure)
+        elif prediction is not None:
+            start = format_timestamp(prediction["timestamp"].iloc[0])
+            end = format_timestamp(prediction["timestamp"].iloc[-1])
+            error = f"{prediction_error:.2f} m" if prediction_error is not None else "N/A"
+            st.caption(
+                f"Prediction origin: {start} → {end} · Endpoint prediction error: {error}",
+                help="CV for Alpha-Beta/Kalman CV; CA for Kalman CA. Between samples, the last "
+                "estimated state is propagated to the exact playback time. Error uses linearly "
+                "interpolated truth XY, when available within its recorded interval.",
+            )
 
     render()
