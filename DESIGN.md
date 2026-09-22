@@ -98,7 +98,7 @@ Use monospace selectively for:
 - raw values;
 - debug or diagnostic information.
 
-UI and documentation should use English in V0.1.
+UI and documentation should use English.
 
 ## 5. Visualization principles
 

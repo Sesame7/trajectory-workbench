@@ -1,4 +1,4 @@
-"""Shared output for the four demonstrations; no UI dependencies."""
+"""Shared output for trajectory algorithms and coverage planning; no UI dependencies."""
 
 from dataclasses import dataclass, field
 from typing import Any

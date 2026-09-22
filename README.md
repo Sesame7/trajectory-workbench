@@ -6,8 +6,8 @@ The project is intentionally simple. It is an engineering workbench for algorith
 
 ## Current capabilities — Phase 2A-2
 
-Phase 1 extends the original V0.1 demonstrations with trajectory inspection and
-preprocessing in the same local Streamlit workbench:
+Phases 1 and 2A extend the original V0.1 demonstrations with trajectory inspection,
+preprocessing, state estimation and comparison in the same local Streamlit workbench:
 
 - deterministic synthetic datasets and local CSV import with single-track selection;
 - equal-scale Cartesian XY plots and timestamp-based playback/timeline controls;
@@ -19,14 +19,17 @@ preprocessing in the same local Streamlit workbench:
 - a piecewise maneuver scenario and optional three-estimator comparison;
 - compact metrics and Events/Data/Diagnostics, with deterministic automated tests.
 
-The package version remains `0.1.0` and the UI banner remains `V0.1`; these labels
-have not been advanced for the phase additions. Scope remains local Cartesian
-analysis of one selected track at a time, plus the existing polygon planning demos.
+The UI identifies the current development milestone as **Phase 2A-2**. Package
+metadata remains `0.1.0`, matching the existing `v0.1.0` release tag; the additions
+since that release are documented here. **0.2.0 is recommended for the next release**
+to reflect the expanded capabilities; this maintenance audit does not create a
+release or tag. Scope remains local Cartesian analysis of one selected track at a
+time, plus the existing polygon planning demos.
 
 ## Technology baseline
 
 - Python: `>=3.14,<3.15`
-- UI: Streamlit
+- UI: Streamlit `>=1.53`
 - Visualization: Plotly
 - Numerical computing: NumPy
 - Tabular/time-series data: pandas
@@ -37,6 +40,9 @@ analysis of one selected track at a time, plus the existing polygon planning dem
 - Type checking: Pyright/Pylance-compatible type hints
 
 No database, authentication, REST API, frontend framework, GPU dependency, message queue, or plugin framework is required.
+
+Streamlit 1.53 is the minimum for the `xsmall` container/column gaps used by the
+compact UI ([release notes](https://docs.streamlit.io/develop/quick-reference/release-notes/2026#version-1530)).
 
 ## Platform
 
@@ -82,11 +88,27 @@ trajectory-workbench/
 ├── visualization/
 │   └── trajectory_plot.py
 └── tests/
+    ├── test_algorithms.py
+    ├── test_app.py
+    ├── test_comparison.py
+    ├── test_csv_import.py
+    ├── test_estimation.py
+    ├── test_outliers.py
+    ├── test_playback.py
+    ├── test_resampling.py
+    ├── test_smoothing.py
+    └── test_time_lttb.py
 ```
 
 Data generation, algorithms, plotting, and the Streamlit UI are separate modules.
+Each source package also contains `__init__.py` (omitted from the tree above).
 Synthetic datasets are generated locally; CSV files are supplied by the user.
 No dataset downloads or external services are needed.
+
+Keep local preview logs, PID files, screenshots and scratch CSVs in `artifacts/`,
+which is ignored by Git. Virtual environments, Python/pytest/Ruff caches, build
+output and Streamlit secrets are also ignored. Intentional test fixtures and
+documentation images belong outside `artifacts/` so they can be reviewed and tracked.
 
 ## Core data model
 
@@ -223,8 +245,8 @@ stops playback and restores the static view.
 `core/playback.py` contains the UI-independent clock, numeric/datetime timeline,
 timestamp slicing and latest-position helpers. The shared timeline can combine
 staggered tracks for future workflows; the current UI displays one selected track
-and its result. `ui/playback.py` owns only Streamlit interaction and timer
-state. Playback is local-session inspection, not a real-time replay guarantee;
+and its results, including estimator comparison. `ui/playback.py` owns only
+Streamlit interaction and timer state. Playback is local-session inspection, not a real-time replay guarantee;
 browser/server scheduling can skip intermediate display frames.
 
 ### Phase 1B: Local CSV import
@@ -253,15 +275,16 @@ are ignored in this phase; only the four core columns are imported.
 Use **Selected track** for multi-track files. The sidebar shows total rows, track
 count, selected row count and selected time range. The selected track is available
 immediately for the equal-scale plot and Playback, and supports the existing
-simplification, filtering, pattern detection, resampling, smoothing and outlier
-detection workflows through **Run**, with statistics shown immediately. File or
-track changes reset playback and hide results from other inputs. The Data and
+simplification, filtering, state estimation/comparison, pattern detection,
+resampling, smoothing and outlier detection workflows through **Run**, with
+statistics shown immediately. File or track changes reset playback and hide
+results from other inputs. The Data and
 Events tabs label datetime values as UTC.
 
 The local Streamlit process reads the file into memory; it never modifies the
 source file or sends it to an external import service. CSV parsing and validation
 live in `data/csv_import.py`, independent of Streamlit. Geographic projection,
-live ingestion and multi-track playback remain outside Phase 1. The native
+live ingestion and multi-track playback remain outside the current scope. The native
 Streamlit upload-size limit applies (200 MB by default); an empty CSV is rejected.
 
 ### Phase 1C-1: Statistics and resampling
@@ -394,8 +417,8 @@ function retain their behavior and legacy metrics.
   with zero velocity/acceleration and prior stds of 10 m/s and 1 m/s². Covariance
   uses the Joseph update; matrices and initialization priors are not UI controls.
 
-Compare methods by running them individually on **Noisy constant velocity**.
-The new **Constant acceleration** scenario starts at `(0, 20) m`, with velocity
+Run methods individually or enable **Compare estimators** on **Noisy constant velocity**.
+The **Constant acceleration** scenario starts at `(0, 20) m`, with velocity
 `(1.5, 0.65) m/s` and acceleration `(0.04, -0.02) m/s²`, over 120 seconds. It defaults
 to 3 m seeded measurement noise and the CA workflow. All synthetic trajectories
 now supply analytical `x_true, y_true, vx_true, vy_true, ax_true, ay_true`, evaluated
@@ -417,9 +440,9 @@ equal-scale plot and Playback. Playback clips the precomputed causal estimates t
 the same timestamp, while the current-position marker remains on the latest
 measurement. Data contains state estimates and Kalman position uncertainty;
 Diagnostics records assumptions. These are filtering estimates, with no future
-prediction. Single-estimator mode displays only the selected estimate. Initial transients, noisy velocity estimates
-and model mismatch remain possible; neither fixed gains nor noise settings are
-automatically tuned. No dependencies were added.
+prediction. Single-estimator mode displays only the selected estimate. Initial
+transients, noisy velocity estimates and model mismatch remain possible; neither
+fixed gains nor noise settings are automatically tuned. No dependencies were added.
 
 ### Phase 2A-2: Piecewise maneuver and estimator comparison
 
@@ -467,12 +490,13 @@ with no tuning, prediction or additional motion models. No dependencies were add
 - **Input contract:** one pandas DataFrame per track, with `track_id`, `timestamp`,
   `x`, `y`. Coordinates must be finite; timestamps must be strictly increasing
   numeric seconds or pandas datetimes. Empty/short tracks have explicit behavior.
-  The synthetic data also carries `x_true` and `y_true` for error comparison.
+  Synthetic data carries analytical `x_true`, `y_true`, `vx_true`, `vy_true`,
+  `ax_true` and `ay_true` for error comparison.
 - **LTTB:** equal-sample or equal-time buckets follow time order, while triangle areas use physical XY.
   X may be non-monotonic. Output contains original rows, including the endpoints;
   requesting more points than the input returns an unchanged copy. This method
   does not guarantee a geometric error bound.
-- **Kalman:** NumPy implementation of state `[x, y, vx, vy]`, using actual elapsed
+- **Kalman CV:** NumPy implementation of state `[x, y, vx, vy]`, using actual elapsed
   time, position measurements, a continuous white-acceleration process model and
   the Joseph covariance update. Initial position is the first measurement;
   velocity starts at zero with a 10 m/s prior standard deviation. Measurement
@@ -512,7 +536,7 @@ development tool and is not included in that extra. If needed, install it with
 ```
 
 The explicit Pyright targets exclude local preview artifacts. No shared Pyright
-configuration is checked in. Phase 1 type verification used Pyright with Pylance's
+configuration is checked in. Validated type checks use Pyright with Pylance's
 bundled third-party stubs; standalone Pyright can report different library typing
 diagnostics when those stubs are absent. Use the same interpreter and stub set when
 comparing results.
@@ -520,8 +544,15 @@ comparing results.
 Tests cover deterministic algorithm behavior, invalid/short inputs, Kalman RMSE
 improvement and a closed-form update, positive/negative pattern examples, polygon
 containment/spacing, CSV validation, numeric/datetime playback, statistics,
-resampling, both smoothers, outlier rules/cleaning, and Streamlit workflows.
+resampling, both smoothers, outlier rules/cleaning, analytical maneuver continuity,
+all three estimators, identical-input comparison and Streamlit workflows.
 Browser verification exercises plots, playback and file uploads separately.
+
+The legacy **Filtering** workflow calls `algorithms/filtering.py::kalman_cv`.
+**State estimation → Kalman CV** calls the same implementation through
+`algorithms/estimation.py::estimate_kalman_cv`, which replaces only the metric set
+and adds estimator metadata. These are compatibility workflows, not duplicate
+Kalman implementations; regression tests preserve their identical state output.
 
 ## Development guidance
 

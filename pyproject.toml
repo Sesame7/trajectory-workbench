@@ -17,7 +17,7 @@ dependencies = [
   "plotly>=6.0",
   "scipy>=1.16",
   "shapely>=2.1",
-  "streamlit>=1.49",
+  "streamlit>=1.53",  # xsmall container/column gaps used by the compact UI
 ]
 
 [project.optional-dependencies]

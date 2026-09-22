@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local preview logs, screenshots, scratch data and audit output
+/artifacts/

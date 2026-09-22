@@ -1,5 +1,14 @@
 # Trajectory Workbench Engineering Rules
 
+## Current scope
+
+The implemented scope is documented in README.md through Phase 2A-2. References
+below to V0.1 scope and completion criteria describe the original milestone;
+explicitly requested later phases have added playback, CSV import, preprocessing,
+state estimation and estimator comparison. Preserve those capabilities and apply
+the engineering rules below to subsequent work. Historical future-work lists do
+not authorize additional features.
+
 ## 1. Primary objective
 
 Keep the project simple.
@@ -70,6 +79,9 @@ Development dependencies:
 
 - pytest
 - ruff
+
+Use Pyright for type verification as documented in README.md; it is installed
+separately from the `dev` extra.
 
 Do not add dependencies without a concrete need. Prefer standard-library, NumPy, SciPy, pandas, Shapely, Plotly, and Streamlit capabilities before adding another package.
 

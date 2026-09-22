@@ -1,4 +1,4 @@
-"""Trajectory Workbench V0.1: one shell for four small algorithm demonstrations."""
+"""One workbench shell for trajectory inspection, processing and algorithm demonstrations."""
 
 from hashlib import sha256
 from time import perf_counter
@@ -355,7 +355,7 @@ def main() -> None:
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
         title_algorithm = "Estimator comparison" if compare else algorithm
-        st.caption(f"V0.1 · {dataset} · {title_algorithm} · Cartesian XY in metres")
+        st.caption(f"Phase 2A-2 · {dataset} · {title_algorithm} · Cartesian XY in metres")
         if import_error:
             st.error(f"CSV import failed: {import_error}")
         trajectory_view(

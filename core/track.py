@@ -1,4 +1,4 @@
-"""The small, explicit single-track contract used by the V0.1 demos."""
+"""The shared, explicit single-track contract for trajectory algorithms."""
 
 import numpy as np
 import pandas as pd
