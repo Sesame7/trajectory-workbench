@@ -221,6 +221,7 @@ def test_generators_provide_noise_independent_analytical_truth(kind):
         "Noisy constant velocity": [1.5, 0.65, 0, 0],
         "Position spike": [1.5, 0.65, 0, 0],
         "Constant acceleration": [1.5, 0.65, 0.04, -0.02],
+        "Piecewise maneuver": [2, 1, 0, 0],
         "Circle": [0, 50 * omega, -50 * omega**2, 0],
         "Open wave": [1, 50 * omega, 0, 0],
         "Irregular sampling": [1, 50 * omega, 0, 0],

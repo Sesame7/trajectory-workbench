@@ -7,7 +7,14 @@ import pandas as pd
 import streamlit as st
 
 from algorithms.coverage import plan_lawn_mower_coverage
-from algorithms.estimation import ESTIMATORS, alpha_beta, estimate_kalman_cv, kalman_ca
+from algorithms.estimation import (
+    ESTIMATORS,
+    alpha_beta,
+    compare_estimators,
+    estimate_kalman_cv,
+    estimator_comparison_table,
+    kalman_ca,
+)
 from algorithms.filtering import kalman_cv
 from algorithms.outliers import detect_outliers
 from algorithms.patterns import detect_figure_eight
@@ -15,6 +22,7 @@ from algorithms.resampling import resample_uniform
 from algorithms.simplification import BUCKET_STRATEGIES, simplify_lttb
 from algorithms.smoothing import smooth_moving_average, smooth_savgol
 from core.playback import format_timestamp
+from core.result import AlgorithmResult
 from core.statistics import trajectory_statistics
 from data.csv_import import load_csv_trajectory
 from data.generators import AREA_DATASETS, TRACK_DATASETS, generate_area, generate_track
@@ -63,11 +71,13 @@ def dataset_changed() -> None:
         else "Filtering"
         if dataset == "Noisy constant velocity"
         else "State estimation"
-        if dataset == "Constant acceleration"
+        if dataset in {"Constant acceleration", "Piecewise maneuver"}
         else "Simplification"
     )
     st.session_state["noise_std"] = (
-        3.0 if dataset in {"Noisy constant velocity", "Constant acceleration"} else 0.3
+        3.0
+        if dataset in {"Noisy constant velocity", "Constant acceleration", "Piecewise maneuver"}
+        else 0.3
     )
 
 
@@ -143,6 +153,9 @@ def main() -> None:
         if st.session_state["function"] not in functions:
             st.session_state["function"] = functions[0]
         function = st.selectbox("Function", functions, key="function")
+        compare = function == "State estimation" and st.checkbox(
+            "Compare estimators", key="compare_estimators"
+        )
         algorithm = st.selectbox(
             "Algorithm",
             ["Moving Average", "Savitzky–Golay"]
@@ -151,7 +164,7 @@ def main() -> None:
             if function == "State estimation"
             else [ALGORITHMS[function]],
             index=2 if function == "State estimation" and dataset == "Constant acceleration" else 0,
-            disabled=function not in {"Smoothing", "State estimation"},
+            disabled=compare or function not in {"Smoothing", "State estimation"},
         )
         st.subheader("Parameters")
         params = {}
@@ -220,29 +233,38 @@ def main() -> None:
                 "Flags the later sample using original segments. Adjacent samples may be "
                 "flagged around a spike. Cleaning removes rows without repair."
             )
-        elif function == "State estimation" and algorithm == "Alpha-Beta":
-            params["alpha"] = st.number_input(
-                "Alpha (position gain)", 0.01, 1.0, 0.35, 0.01, key="alpha"
-            )
-            params["beta"] = st.number_input(
-                "Beta (velocity gain)", 0.01, 1.0, 0.08, 0.01, key="beta"
-            )
-            st.caption("Fixed gains; actual time intervals. Starts with zero velocity.")
         elif function in {"Filtering", "State estimation"}:
-            params["measurement_std"] = st.number_input(
-                "Measurement std (m)", 0.1, 20.0, 3.0, 0.1, key="measurement_std"
-            )
-            if algorithm == "Kalman CA":
+            if compare or algorithm == "Alpha-Beta":
+                params["alpha"] = st.number_input(
+                    "Alpha (position gain)", 0.01, 1.0, 0.35, 0.01, key="alpha"
+                )
+                params["beta"] = st.number_input(
+                    "Beta (velocity gain)", 0.01, 1.0, 0.08, 0.01, key="beta"
+                )
+                if not compare:
+                    st.caption("Fixed gains; actual time intervals. Starts with zero velocity.")
+            if compare or algorithm != "Alpha-Beta":
+                params["measurement_std"] = st.number_input(
+                    "Measurement std (m)", 0.1, 20.0, 3.0, 0.1, key="measurement_std"
+                )
+            if compare or algorithm == "Kalman CA":
                 params["jerk_std"] = st.number_input(
                     "Jerk process noise std (m/s^2.5)", 0.0, 5.0, 0.02, 0.01, key="jerk_std"
                 )
-                st.caption("Position, velocity and acceleration; actual time intervals.")
-            else:
+                if not compare:
+                    st.caption("Position, velocity and acceleration; actual time intervals.")
+            if compare or algorithm not in {"Alpha-Beta", "Kalman CA"}:
                 params["acceleration_std"] = st.number_input(
                     "Process noise std (m/s^1.5)", 0.0, 5.0, 0.2, 0.05, key="acceleration_std"
                 )
+                if not compare:
+                    st.caption(
+                        "State: position and velocity. Process noise permits changes in velocity."
+                    )
+            if compare:
                 st.caption(
-                    "State: position and velocity. Process noise permits changes in velocity."
+                    "All three estimators use the same measurements. "
+                    "Measurement std is shared by both Kalman filters."
                 )
         elif function == "Pattern detection":
             params["closure_tolerance"] = st.slider("Maximum closure ratio", 0.01, 0.5, 0.15, 0.01)
@@ -272,14 +294,20 @@ def main() -> None:
         tuple(dataset_params.items()),
         function,
         algorithm,
+        compare,
         tuple(params.items()),
     )
     if run:
         st.session_state.pop("result", None)
+        st.session_state.pop("comparison_results", None)
         started = perf_counter()
         try:
             # Dataset/function options guarantee the matching input is present.
-            if function == "Coverage planning":
+            if compare:
+                assert track is not None
+                st.session_state["comparison_results"] = compare_estimators(track, **params)
+                result = None
+            elif function == "Coverage planning":
                 assert area is not None
                 result = plan_lawn_mower_coverage(area, **params)
             else:
@@ -307,7 +335,8 @@ def main() -> None:
                     result = detect_outliers(track, **params)
                 else:
                     result = detect_figure_eight(track, **params)
-            result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
+            if result is not None:
+                result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
             st.session_state["result"] = result
             st.session_state["result_signature"] = signature
         except ValueError as exc:
@@ -317,16 +346,48 @@ def main() -> None:
         if st.session_state.get("result_signature") == signature
         else None
     )
+    comparison: dict[str, AlgorithmResult] | None = (
+        st.session_state.get("comparison_results")
+        if st.session_state.get("result_signature") == signature
+        else None
+    )
 
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
-        st.caption(f"V0.1 · {dataset} · {algorithm} · Cartesian XY in metres")
+        title_algorithm = "Estimator comparison" if compare else algorithm
+        st.caption(f"V0.1 · {dataset} · {title_algorithm} · Cartesian XY in metres")
         if import_error:
             st.error(f"CSV import failed: {import_error}")
         trajectory_view(
-            track, area=area, result=result, function=function, revision=(signature, id(result))
+            track,
+            area=area,
+            result=result,
+            comparison=comparison,
+            function=function,
+            revision=(signature, id(result), id(comparison)),
         )
-    if result is None:
+    if comparison is not None:
+        with st.container(key="metrics", gap="small"):
+            st.subheader("Metrics")
+            st.dataframe(
+                estimator_comparison_table(comparison),
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    name: st.column_config.NumberColumn(format="%.2f")
+                    for name in (
+                        "Position RMSE (m)",
+                        "Velocity RMSE (m/s)",
+                        "Mean position error (m)",
+                        "Max position error (m)",
+                        "Runtime (ms)",
+                    )
+                },
+            )
+            st.caption(
+                "Full trajectory, including initialization. Fixed estimator order; no ranking."
+            )
+    elif result is None:
         st.info(
             "Choose a valid trajectory CSV in the Data section to preview and play it."
             if source == "CSV" and track is None
@@ -366,7 +427,7 @@ def main() -> None:
         else:
             st.caption(
                 "No detected events."
-                if result is not None
+                if result is not None or comparison is not None
                 else "Run an algorithm to inspect events."
             )
     with data_tab:
@@ -380,14 +441,29 @@ def main() -> None:
             f"Coordinates: m · Timestamp: {timestamp_unit} · Velocity and speed: m/s · "
             "Acceleration: m/s² · Position uncertainty: m"
         )
-        if result is not None and result.tracks is not None:
+        if comparison is not None:
+            st.dataframe(
+                pd.concat(
+                    [
+                        estimate.tracks.assign(estimator=name)
+                        for name, estimate in comparison.items()
+                        if estimate.tracks is not None
+                    ],
+                    ignore_index=True,
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+        elif result is not None and result.tracks is not None:
             st.dataframe(result.tracks, hide_index=True, width="stretch")
         elif track is not None:
             st.dataframe(track, hide_index=True, width="stretch")
         elif area is not None:
             st.code(area.wkt, language=None)
     with diagnostics_tab:
-        if result is not None:
+        if comparison is not None:
+            st.json({name: estimate.metadata for name, estimate in comparison.items()})
+        elif result is not None:
             st.json(result.metadata)
         else:
             st.caption(

@@ -1,5 +1,7 @@
 """XY state estimators sharing timestamps and Euclidean ground-truth metrics."""
 
+from time import perf_counter
+
 import numpy as np
 import pandas as pd
 
@@ -46,9 +48,60 @@ def _with_state_metrics(track: pd.DataFrame, result: AlgorithmResult) -> Algorit
     result.metrics = metrics
     result.metadata["metrics"] = (
         "Euclidean position/velocity errors against explicit truth, over all samples including "
-        "initialization. Missing truth pairs: N/A. Runtime is measured by the UI."
+        "initialization. Missing truth pairs: N/A. Runtime is measured by the calling workflow."
     )
     return result
+
+
+def compare_estimators(
+    track: pd.DataFrame,
+    *,
+    alpha: float = 0.35,
+    beta: float = 0.08,
+    measurement_std: float = 3.0,
+    acceleration_std: float = 0.2,
+    jerk_std: float = 0.02,
+) -> dict[str, AlgorithmResult]:
+    """Run the existing estimators on the same unmodified measurements, in fixed order.
+
+    Both Kalman filters share the measurement-noise setting already used by the
+    single-estimator UI; process noises and Alpha-Beta gains retain their meanings.
+    Runtime covers each estimator call, including validation and full-run metrics.
+    No ranking, preprocessing, regeneration or warm-up exclusion is performed.
+    """
+    results = {}
+    for name, estimator, parameters in (
+        ("Alpha-Beta", alpha_beta, {"alpha": alpha, "beta": beta}),
+        (
+            "Kalman CV",
+            estimate_kalman_cv,
+            {"measurement_std": measurement_std, "acceleration_std": acceleration_std},
+        ),
+        ("Kalman CA", kalman_ca, {"measurement_std": measurement_std, "jerk_std": jerk_std}),
+    ):
+        started = perf_counter()
+        result = estimator(track, **parameters)
+        result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
+        results[name] = result
+    return results
+
+
+def estimator_comparison_table(results: dict[str, AlgorithmResult]) -> pd.DataFrame:
+    """Full-run scores in fixed estimator order, with units and no automatic ranking."""
+    columns = [
+        "Position RMSE (m)",
+        "Velocity RMSE (m/s)",
+        "Mean position error (m)",
+        "Max position error (m)",
+        "Runtime (ms)",
+    ]
+    return pd.DataFrame(
+        [
+            {"Estimator": name, **{column: results[name].metrics[column] for column in columns}}
+            for name in ESTIMATORS
+        ],
+        columns=["Estimator", *columns],
+    )
 
 
 def alpha_beta(track: pd.DataFrame, *, alpha: float = 0.35, beta: float = 0.08) -> AlgorithmResult:

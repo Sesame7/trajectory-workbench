@@ -4,7 +4,7 @@ Trajectory Workbench is a lightweight local web application for demonstrating an
 
 The project is intentionally simple. It is an engineering workbench for algorithm demonstration and experimentation, not a production distributed system.
 
-## Current capabilities — Phase 2A-1
+## Current capabilities — Phase 2A-2
 
 Phase 1 extends the original V0.1 demonstrations with trajectory inspection and
 preprocessing in the same local Streamlit workbench:
@@ -16,6 +16,7 @@ preprocessing in the same local Streamlit workbench:
 - position-jump, speed and acceleration outlier rules with optional row removal;
 - existing LTTB, Kalman CV, figure-eight and polygon coverage demonstrations;
 - Alpha-Beta, Kalman CV and Kalman CA with shared state-estimation metrics;
+- a piecewise maneuver scenario and optional three-estimator comparison;
 - compact metrics and Events/Data/Diagnostics, with deterministic automated tests.
 
 The package version remains `0.1.0` and the UI banner remains `V0.1`; these labels
@@ -416,9 +417,50 @@ equal-scale plot and Playback. Playback clips the precomputed causal estimates t
 the same timestamp, while the current-position marker remains on the latest
 measurement. Data contains state estimates and Kalman position uncertainty;
 Diagnostics records assumptions. These are filtering estimates, with no future
-prediction or multi-estimator overlay. Initial transients, noisy velocity estimates
+prediction. Single-estimator mode displays only the selected estimate. Initial transients, noisy velocity estimates
 and model mismatch remain possible; neither fixed gains nor noise settings are
 automatically tuned. No dependencies were added.
+
+### Phase 2A-2: Piecewise maneuver and estimator comparison
+
+Choose **Piecewise maneuver → State estimation**. This deterministic 120-second
+scenario starts at `(0, 20) m` with velocity `(2, 1) m/s` and defaults to 3 m seeded
+measurement noise:
+
+| Time interval | Motion | Acceleration (m/s²) |
+| --- | --- | --- |
+| 0–30 s | Constant velocity `(2, 1) m/s` | `(0, 0)` |
+| 30–60 s | Constant acceleration | `(0.1, -0.1)` |
+| 60–90 s | New constant velocity `(5, -2) m/s` | `(0, 0)` |
+| 90–120 s | Deceleration to `(2, -0.8) m/s`, without reversing | `(-0.1, 0.04)` |
+
+Position and velocity truth are continuous at every boundary. Acceleration changes
+instantaneously, taking the **new segment's value** at 30, 60 and 90 s; the 120 s
+endpoint retains the final segment's acceleration. All six truth fields are
+analytical, evaluated at each timestamp independently of sample spacing and noise.
+
+Enable **Compare estimators** to run Alpha-Beta, Kalman CV and Kalman CA on the
+**same input DataFrame**, without regeneration, resampling or estimator chaining.
+The Algorithm selector is disabled while comparing. All existing gains and
+process-noise controls are available; **Measurement std (m)** is shared by both
+Kalman filters, as in the single-estimator workflow. Defaults, units, validation
+and estimator implementations are unchanged. Disable comparison to return to the
+selected single estimator; changing mode or parameters hides results until Run.
+
+The plot overlays measurements, available ground truth and all three estimates,
+distinguished by both line style and color. The compact Metrics table shows
+position/velocity RMSE, mean/max position error and each estimator's runtime in
+fixed Alpha-Beta / CV / CA order. There is no automatic ranking or “best” label.
+Errors cover the **full trajectory, including initialization transients**; missing
+truth remains N/A. Runtime measures each complete estimator call, including
+validation and metric computation, and varies with machine load.
+
+Playback clips all estimate histories to the same measurement timestamp and keeps
+full-run axis bounds and metrics fixed. The current-position marker stays on the
+latest measurement. Data contains all output rows with an `estimator` column;
+Diagnostics contains each estimator's existing assumptions. Comparison also works
+on other synthetic tracks and selected CSV tracks. It is a single-track comparison,
+with no tuning, prediction or additional motion models. No dependencies were added.
 
 ### Algorithm conventions and limits
 

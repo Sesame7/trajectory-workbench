@@ -18,6 +18,7 @@ def trajectory_view(
     result: AlgorithmResult | None,
     function: str,
     revision: object,
+    comparison: dict[str, AlgorithmResult] | None = None,
     key: str = "trajectory",
 ) -> None:
     """Render the plot and its controls without recomputing algorithms during playback."""
@@ -77,7 +78,12 @@ def trajectory_view(
         timestamp = timeline.timestamp_at(clock.position) if active and timeline else None
         st.plotly_chart(
             trajectory_figure(
-                track, area=area, result=result, function=function, current_time=timestamp
+                track,
+                area=area,
+                result=result,
+                comparison=comparison,
+                function=function,
+                current_time=timestamp,
             ),
             width="stretch",
             config={"scrollZoom": True, "displaylogo": False},

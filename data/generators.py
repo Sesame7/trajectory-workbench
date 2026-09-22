@@ -12,8 +12,37 @@ TRACK_DATASETS = (
     "Position spike",
     "Irregular sampling",
     "Constant acceleration",
+    "Piecewise maneuver",
 )
 AREA_DATASETS = ("Rectangle", "Concave area", "Area with obstacle")
+
+
+def _maneuver_state(time: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Analytical state on [0,120]; continuous XY/velocity, right-continuous acceleration.
+
+    Each segment starts at the exact end state of its predecessor, independent
+    of sample spacing. The final acceleration is opposite the 90 s velocity,
+    reducing speed without reversing direction.
+    """
+    position = np.empty((len(time), 2))
+    velocity = np.empty_like(position)
+    acceleration = np.empty_like(position)
+    start_position = np.array([0.0, 20.0])
+    start_velocity = np.array([2.0, 1.0])
+    for start, a in (
+        (0.0, np.array([0.0, 0.0])),
+        (30.0, np.array([0.1, -0.1])),
+        (60.0, np.array([0.0, 0.0])),
+        (90.0, np.array([-0.1, 0.04])),
+    ):
+        mask = (time >= start) & ((time < start + 30) if start < 90 else (time <= 120))
+        elapsed = (time[mask] - start)[:, None]
+        position[mask] = start_position + elapsed * start_velocity + 0.5 * elapsed**2 * a
+        velocity[mask] = start_velocity + elapsed * a
+        acceleration[mask] = a
+        start_position = start_position + 30 * start_velocity + 0.5 * 30**2 * a
+        start_velocity = start_velocity + 30 * a
+    return position, velocity, acceleration
 
 
 def generate_track(
@@ -57,6 +86,8 @@ def generate_track(
             + time[:, None] * np.array([1.5, 0.65])
             + 0.5 * time[:, None] ** 2 * acceleration
         )
+    elif kind == "Piecewise maneuver":
+        truth, velocity, acceleration = _maneuver_state(time)
     elif kind == "Circle":
         truth = np.column_stack((50 * np.cos(phase), 50 * np.sin(phase)))
         velocity = np.column_stack((-50 * omega * np.sin(phase), 50 * omega * np.cos(phase)))

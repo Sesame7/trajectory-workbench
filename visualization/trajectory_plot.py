@@ -85,6 +85,7 @@ def trajectory_figure(
     result: AlgorithmResult | None = None,
     function: str = "Simplification",
     current_time: Timestamp | None = None,
+    comparison: dict[str, AlgorithmResult] | None = None,
 ) -> go.Figure:
     full_track, full_result = track, result
     if current_time is not None:
@@ -201,6 +202,22 @@ def trajectory_figure(
                     ),
                 )
             )
+    if comparison is not None:
+        # Each method has a fixed color AND dash style, distinct from dashed truth.
+        styles = {
+            "Alpha-Beta": (BLUE, "solid"),
+            "Kalman CV": ("#3B8074", "dot"),
+            "Kalman CA": ("#786092", "dashdot"),
+        }
+        for name, estimate in comparison.items():
+            if estimate.tracks is not None:
+                history = (
+                    history_until(estimate.tracks, current_time)
+                    if current_time is not None
+                    else estimate.tracks
+                )
+                color, dash = styles[name]
+                figure.add_trace(_track_trace(history, f"{name} estimate", color=color, dash=dash))
     figure.update_layout(
         template="plotly_white",
         height=560,
@@ -232,7 +249,7 @@ def trajectory_figure(
                 }
             )
             figure.add_trace(marker)
-        _set_playback_bounds(figure, full_track, full_result, area)
+        _set_playback_bounds(figure, full_track, full_result, area, comparison)
         figure.update_layout(uirevision="playback")
     return figure
 
@@ -242,6 +259,7 @@ def _set_playback_bounds(
     track: pd.DataFrame | None,
     result: AlgorithmResult | None,
     area: Polygon | None,
+    comparison: dict[str, AlgorithmResult] | None = None,
 ) -> None:
     """Use full-run bounds so revealing samples doesn't pan/zoom the viewport each tick."""
     coordinates = []
@@ -251,6 +269,9 @@ def _set_playback_bounds(
             coordinates.append(track[["x_true", "y_true"]].to_numpy(float))
     if result is not None and result.tracks is not None and not result.tracks.empty:
         coordinates.append(result.tracks[["x", "y"]].to_numpy(float))
+    for estimate in (comparison or {}).values():
+        if estimate.tracks is not None and not estimate.tracks.empty:
+            coordinates.append(estimate.tracks[["x", "y"]].to_numpy(float))
     if area is not None:
         coordinates.append(np.asarray(area.exterior.coords)[:, :2])
     if coordinates:
