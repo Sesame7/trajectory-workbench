@@ -15,6 +15,37 @@ TRACK_DATASETS = (
     "Piecewise maneuver",
 )
 AREA_DATASETS = ("Rectangle", "Concave area", "Area with obstacle")
+MISSED_DATASET = "Missed detections"
+
+
+def generate_missed_detections(
+    *,
+    points: int = 401,
+    noise_std: float = 3.0,
+    seed: int = 7,
+    missing_start: float = 45.0,
+    missing_end: float = 65.0,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """CV observations absent on [start,end); separate complete analytical truth.
+
+    Changing the gap preserves the original seeded noise outside it. Expected
+    updates retain the original 0–120 s timeline; truth XY is always noise-free.
+    """
+    if not (
+        np.isfinite(missing_start)
+        and np.isfinite(missing_end)
+        and 0 < missing_start < missing_end < 120
+    ):
+        raise ValueError("Missing interval must satisfy 0 < start < end < 120 seconds.")
+    full = generate_track("Noisy constant velocity", points=points, noise_std=noise_std, seed=seed)
+    full["track_id"] = "missed-detections"
+    missing = (full["timestamp"] >= missing_start) & (full["timestamp"] < missing_end)
+    if not missing.any():
+        raise ValueError("Missing interval must contain at least one expected update.")
+    measurements = full.loc[~missing, ["track_id", "timestamp", "x", "y"]].reset_index(drop=True)
+    truth = full.copy()
+    truth[["x", "y"]] = truth[["x_true", "y_true"]].to_numpy()
+    return measurements, truth
 
 
 def _maneuver_state(time: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

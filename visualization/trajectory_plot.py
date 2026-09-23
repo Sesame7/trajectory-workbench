@@ -87,15 +87,19 @@ def trajectory_figure(
     current_time: Timestamp | None = None,
     comparison: dict[str, AlgorithmResult] | None = None,
     prediction: pd.DataFrame | None = None,
+    truth: pd.DataFrame | None = None,
 ) -> go.Figure:
+    coasting = truth is not None or (result is not None and result.metadata.get("coasting", False))
+    full_truth = truth
     full_track, full_result = track, result
     if current_time is not None:
+        truth = history_until(truth, current_time) if truth is not None else None
         track = history_until(track, current_time) if track is not None else None
         if result is not None:
             events = result.events
             if events is not None and "end_timestamp" in events:
                 events = events.loc[events["end_timestamp"] <= current_time].copy()
-            elif events is not None and function == "Outlier detection":
+            elif events is not None and (function == "Outlier detection" or coasting):
                 events = events.loc[events["timestamp"] <= current_time].copy()
             result = replace(
                 result,
@@ -109,7 +113,12 @@ def trajectory_figure(
         _add_area(figure, area)
     if track is not None:
         figure.add_trace(
-            _track_trace(track, "Original / measurements", color=GRAY, mode="lines+markers")
+            _track_trace(
+                track,
+                "Original / measurements",
+                color=GRAY,
+                mode="markers" if coasting else "lines+markers",
+            )
         )
         if {"x_true", "y_true"}.issubset(track.columns) and (
             function == "State estimation"
@@ -118,6 +127,8 @@ def trajectory_figure(
             truth = track.copy()
             truth[["x", "y"]] = track[["x_true", "y_true"]].to_numpy()
             figure.add_trace(_track_trace(truth, "Ground truth", color=DARK, dash="dash"))
+    if coasting and truth is not None:
+        figure.add_trace(_track_trace(truth, "Ground truth", color=DARK, dash="dash"))
     if result is not None:
         if function == "Coverage planning" and current_time is not None:
             if result.tracks is not None:
@@ -150,6 +161,22 @@ def trajectory_figure(
                     result.tracks, "Retained samples (no repair)", color=BLUE, mode="markers"
                 )
             )
+        elif coasting and result.tracks is not None:
+            states = result.tracks
+            missing = states["status"] == "Coasting"
+            observed = states.copy()
+            observed.loc[missing, ["x", "y"]] = np.nan
+            figure.add_trace(_track_trace(observed, "Estimated track", color=BLUE))
+            # Include the preceding observed state to anchor each dashed coast segment.
+            coast = states.copy()
+            coast.loc[~(missing | missing.shift(-1, fill_value=False)), ["x", "y"]] = np.nan
+            figure.add_trace(
+                _track_trace(coast, "Coasting (prediction only)", color=ORANGE, dash="dash")
+            )
+            reacquired = states.loc[states["status"] == "Reacquired"]
+            marker = _track_trace(reacquired, "Reacquired", color=ORANGE, mode="markers")
+            marker.update(marker={"symbol": "diamond", "size": 12})
+            figure.add_trace(marker)
         elif result.tracks is not None:
             names = {
                 "Simplification": "LTTB selection",
@@ -190,7 +217,7 @@ def trajectory_figure(
                 hovertemplate=hover.replace("<extra>", "<br>Rules: %{text}<extra>"),
             )
             figure.add_trace(anomalies)
-        elif result.events is not None and not result.events.empty:
+        elif result.events is not None and not result.events.empty and not coasting:
             figure.add_trace(
                 go.Scatter(
                     x=result.events["x"],
@@ -242,19 +269,28 @@ def trajectory_figure(
     )
     if current_time is not None:
         history = track if track is not None else result.tracks if result is not None else None
+        if coasting and result is not None:
+            history = result.tracks
         if history is not None:
             marker = _track_trace(
-                current_positions(history), "Current position (sample)", color=BLUE, mode="markers"
+                current_positions(history),
+                "Current estimated state" if coasting else "Current position (sample)",
+                color=BLUE,
+                mode="markers",
             )
             marker.update(
                 marker={
-                    "size": 18 if function == "Outlier detection" else 12,
-                    "symbol": "circle-open" if function == "Outlier detection" else "circle",
+                    "size": 18 if function == "Outlier detection" or coasting else 12,
+                    "symbol": "circle-open"
+                    if function == "Outlier detection" or coasting
+                    else "circle",
                     "line": {"width": 2, "color": DARK},
                 }
             )
             figure.add_trace(marker)
-        _set_playback_bounds(figure, full_track, full_result, area, comparison, prediction)
+        _set_playback_bounds(
+            figure, full_track, full_result, area, comparison, prediction, full_truth
+        )
         figure.update_layout(uirevision="playback")
     return figure
 
@@ -266,9 +302,12 @@ def _set_playback_bounds(
     area: Polygon | None,
     comparison: dict[str, AlgorithmResult] | None = None,
     prediction: pd.DataFrame | None = None,
+    truth: pd.DataFrame | None = None,
 ) -> None:
     """Use full-run bounds so revealing samples doesn't pan/zoom the viewport each tick."""
     coordinates = []
+    if truth is not None and not truth.empty:
+        coordinates.append(truth[["x", "y"]].to_numpy(float))
     if track is not None and not track.empty:
         coordinates.append(track[["x", "y"]].to_numpy(float))
         if {"x_true", "y_true"}.issubset(track.columns):

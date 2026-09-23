@@ -4,7 +4,7 @@ Trajectory Workbench is a lightweight local web application for demonstrating an
 
 The project is intentionally simple. It is an engineering workbench for algorithm demonstration and experimentation, not a production distributed system.
 
-## Current capabilities — Phase 2B-1
+## Current capabilities — Phase 2B-2
 
 Phases 1 and 2 extend the original V0.1 demonstrations with trajectory inspection,
 preprocessing, state estimation, comparison and prediction in the same local Streamlit workbench:
@@ -18,9 +18,10 @@ preprocessing, state estimation, comparison and prediction in the same local Str
 - Alpha-Beta, Kalman CV and Kalman CA with shared state-estimation metrics;
 - a piecewise maneuver scenario and optional three-estimator comparison;
 - causal short-term CV/CA prediction from the selected estimator, including during playback;
+- single-track missed-detection coasting and reacquisition on an explicit update timeline;
 - compact metrics and Events/Data/Diagnostics, with deterministic automated tests.
 
-The UI identifies the current development milestone as **Phase 2B-1**. Package
+The UI identifies the current development milestone as **Phase 2B-2**. Package
 metadata remains `0.1.0`, matching the existing `v0.1.0` release tag; the additions
 since that release are documented here. **0.2.0 is recommended for the next release**
 to reflect the expanded capabilities. Scope remains local Cartesian analysis of one selected track at a
@@ -75,6 +76,7 @@ trajectory-workbench/
 │   ├── filtering.py
 │   ├── estimation.py
 │   ├── prediction.py
+│   ├── coasting.py
 │   ├── patterns.py
 │   ├── resampling.py
 │   ├── smoothing.py
@@ -92,6 +94,7 @@ trajectory-workbench/
     ├── test_algorithms.py
     ├── test_app.py
     ├── test_comparison.py
+    ├── test_coasting.py
     ├── test_csv_import.py
     ├── test_estimation.py
     ├── test_outliers.py
@@ -520,6 +523,54 @@ initialized sample is usable (zero estimator velocity/acceleration); empty estim
 cannot predict. Prediction holds the selected motion model fixed, without uncertainty
 bands, automatic tuning, coasting logic or rolling forecast benchmarks. Model mismatch
 and initialization error can dominate longer horizons. No dependencies were added.
+
+### Phase 2B-2: Missed detections, coasting and reacquisition
+
+Choose **Missed detections → State estimation**, select Alpha-Beta, Kalman CV or
+Kalman CA, and Run. **Missing interval (s)** controls the half-open interval
+`[start, end)` with no measurement rows. Samples controls the complete expected
+update timeline over 0–120 s. The seeded constant-velocity target retains separate
+analytical position/velocity/acceleration truth throughout the gap. Changing the
+gap does not change measurements outside it. This demonstration uses one estimator;
+existing datasets retain comparison and short-term prediction controls unchanged.
+
+The reusable `coast_track(measurements, expected_timestamps, ...)` helper requires
+an explicit schedule containing all observation times and starting with an actual
+measurement. Numeric seconds and pandas datetime schedules are supported. It runs
+the existing estimator on actual observations only, preserving the full elapsed
+time and Kalman covariance propagation across gaps. Predicted states at missing
+update times reuse `predict_state` with only the last available estimated state.
+There are no interpolated or invented measurements. Reacquisition uses the ordinary
+estimator update, including Alpha-Beta's existing gain divided by observation dt.
+
+Measurements are muted points, truth is a dark dashed line, estimated observations
+use blue segments, coasting uses orange dashes, and reacquisition is a diamond.
+Playback steps across the complete expected timeline, displaying **Tracked →
+Coasting → Reacquired** and coast age at the latest scheduled update. Reacquired
+lasts one update; the next observed update is Tracked. The position marker follows
+the estimated state, including during the gap. Data exposes `status`, `coast_age_s`
+and `measurement_available`; Events records coast start and reacquisition.
+
+The six compact metrics use these conventions:
+
+- **Missing duration:** first missed scheduled update to the returning observation
+  (or end of the supplied timeline for an open gap). It may differ slightly from
+  the requested interval because observations follow the sampling grid.
+- **Missed updates:** scheduled timestamps with no observation.
+- **Maximum coast age:** time since the last observation, including immediately
+  before reacquisition; state rows reset age to zero on measurement updates.
+- **Coasting endpoint error:** prediction error immediately before reacquisition;
+  for an open gap, error at the final scheduled time.
+- **Reacquisition error:** position error after the returning measurement update.
+- **Runtime:** the complete coasting calculation, in milliseconds.
+
+Errors are in metres and use truth for scoring only; missing truth gives N/A.
+For multiple gaps supplied to the helper, duration/counts accumulate and error
+metrics report maxima. Existing prediction truth interpolation conventions apply.
+The UI demonstrates one configured synthetic gap; it does not infer missed updates
+from arbitrary CSV spacing. No association, gating, track lifecycle, multiple
+targets or uncertainty ellipses are introduced. A schedule cannot precede track
+initialization; single-observation and trailing-gap inputs are supported.
 
 ### Algorithm conventions and limits
 

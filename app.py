@@ -6,6 +6,7 @@ from time import perf_counter
 import pandas as pd
 import streamlit as st
 
+from algorithms.coasting import coast_track
 from algorithms.coverage import plan_lawn_mower_coverage
 from algorithms.estimation import (
     ESTIMATORS,
@@ -25,7 +26,14 @@ from core.playback import format_timestamp
 from core.result import AlgorithmResult
 from core.statistics import trajectory_statistics
 from data.csv_import import load_csv_trajectory
-from data.generators import AREA_DATASETS, TRACK_DATASETS, generate_area, generate_track
+from data.generators import (
+    AREA_DATASETS,
+    MISSED_DATASET,
+    TRACK_DATASETS,
+    generate_area,
+    generate_missed_detections,
+    generate_track,
+)
 from ui.playback import trajectory_view
 from ui.statistics import track_statistics_view
 
@@ -71,12 +79,18 @@ def dataset_changed() -> None:
         else "Filtering"
         if dataset == "Noisy constant velocity"
         else "State estimation"
-        if dataset in {"Constant acceleration", "Piecewise maneuver"}
+        if dataset in {"Constant acceleration", "Piecewise maneuver", MISSED_DATASET}
         else "Simplification"
     )
     st.session_state["noise_std"] = (
         3.0
-        if dataset in {"Noisy constant velocity", "Constant acceleration", "Piecewise maneuver"}
+        if dataset
+        in {
+            "Noisy constant velocity",
+            "Constant acceleration",
+            "Piecewise maneuver",
+            MISSED_DATASET,
+        }
         else 0.3
     )
 
@@ -85,6 +99,7 @@ def main() -> None:
     st.set_page_config(page_title="Trajectory Workbench", layout="wide")
     st.html(LAYOUT_CSS)
     track = None
+    truth = None
     import_error = None
     import_id = None
     with st.sidebar, st.container(key="controls", gap="xsmall"):
@@ -96,7 +111,7 @@ def main() -> None:
         if source == "Synthetic":
             dataset = st.selectbox(
                 "Synthetic dataset",
-                [*TRACK_DATASETS, *AREA_DATASETS],
+                [*TRACK_DATASETS, MISSED_DATASET, *AREA_DATASETS],
                 key="dataset",
                 on_change=dataset_changed,
             )
@@ -107,7 +122,25 @@ def main() -> None:
                 noise = st.slider("Measurement noise std (m)", 0.0, 8.0, step=0.1, key="noise_std")
                 seed = st.number_input("Random seed", 0, 2**32 - 1, 7, 1, key="seed")
                 dataset_params = {"points": points, "noise_std": noise, "seed": seed}
-                track = generate_track(dataset, **dataset_params)
+                if dataset == MISSED_DATASET:
+                    missing_start, missing_end = st.slider(
+                        "Missing interval (s)",
+                        1.0,
+                        119.0,
+                        (45.0, 65.0),
+                        1.0,
+                        key="missing_interval",
+                    )
+                    dataset_params.update(missing_start=missing_start, missing_end=missing_end)
+                    try:
+                        track, truth = generate_missed_detections(**dataset_params)
+                    except ValueError as exc:
+                        st.error(str(exc))
+                    st.caption(
+                        "Measurements absent on [start, end); truth retains every expected update."
+                    )
+                else:
+                    track = generate_track(dataset, **dataset_params)
         else:
             dataset, is_area = "CSV", False
             uploaded = st.file_uploader(
@@ -144,6 +177,8 @@ def main() -> None:
         functions = (
             ["Coverage planning"]
             if is_area
+            else ["State estimation"]
+            if dataset == MISSED_DATASET
             else [name for name in ALGORITHMS if name != "Coverage planning"]
         )
         default_function = "Filtering" if dataset == "Noisy constant velocity" else "Simplification"
@@ -153,8 +188,11 @@ def main() -> None:
         if st.session_state["function"] not in functions:
             st.session_state["function"] = functions[0]
         function = st.selectbox("Function", functions, key="function")
-        compare = function == "State estimation" and st.checkbox(
-            "Compare estimators", key="compare_estimators"
+        coasting = dataset == MISSED_DATASET
+        compare = (
+            function == "State estimation"
+            and not coasting
+            and st.checkbox("Compare estimators", key="compare_estimators")
         )
         algorithm = st.selectbox(
             "Algorithm",
@@ -282,7 +320,7 @@ def main() -> None:
             params["speed"] = st.number_input("Travel speed (m/s)", 0.1, 20.0, 5.0, 0.1)
             st.caption("Point vehicle; turns may follow boundaries. No turn radius or clearance.")
         prediction_horizon = None
-        if function == "State estimation" and not compare:
+        if function == "State estimation" and not compare and not coasting:
             show_prediction = st.checkbox("Show prediction", key="show_prediction")
             horizon = st.number_input(
                 "Prediction horizon (seconds)",
@@ -297,7 +335,7 @@ def main() -> None:
             if show_prediction:
                 prediction_horizon = horizon
         run = st.button(
-            "Run", type="primary", width="stretch", disabled=source == "CSV" and track is None
+            "Run", type="primary", width="stretch", disabled=not is_area and track is None
         )
         st.button("Reset", on_click=reset, width="stretch")
 
@@ -332,7 +370,12 @@ def main() -> None:
                 elif function == "Filtering":
                     result = kalman_cv(track, **params)
                 elif function == "State estimation":
-                    if algorithm == "Alpha-Beta":
+                    if coasting:
+                        assert truth is not None
+                        result = coast_track(
+                            track, truth["timestamp"], estimator=algorithm, truth=truth, **params
+                        )
+                    elif algorithm == "Alpha-Beta":
                         result = alpha_beta(track, **params)
                     elif algorithm == "Kalman CV":
                         result = estimate_kalman_cv(track, **params)
@@ -370,7 +413,7 @@ def main() -> None:
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
         title_algorithm = "Estimator comparison" if compare else algorithm
-        st.caption(f"Phase 2B-1 · {dataset} · {title_algorithm} · Cartesian XY in metres")
+        st.caption(f"Phase 2B-2 · {dataset} · {title_algorithm} · Cartesian XY in metres")
         if import_error:
             st.error(f"CSV import failed: {import_error}")
         trajectory_view(
@@ -379,6 +422,7 @@ def main() -> None:
             result=result,
             comparison=comparison,
             prediction_horizon=prediction_horizon,
+            truth=truth,
             function=function,
             revision=(signature, id(result), id(comparison)),
         )
@@ -436,6 +480,9 @@ def main() -> None:
                 f"Flagged samples · timestamp: {timestamp_unit} · jump: m · speed: m/s · "
                 "acceleration: m/s² · sample_position: zero-based input row."
                 if function == "Outlier detection"
+                else f"Coast events: coordinates in m; timestamps in {timestamp_unit}; "
+                "coast_age_s is seconds since the previous observation, before update."
+                if coasting
                 else f"Event coordinates in m; start/end timestamps in {timestamp_unit}; "
                 "shape score is descriptive."
             )

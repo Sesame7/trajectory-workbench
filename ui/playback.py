@@ -7,7 +7,7 @@ import streamlit as st
 from shapely.geometry import Polygon
 
 from algorithms.prediction import predict_state, prediction_endpoint_error
-from core.playback import PlaybackState, Timeline, format_timestamp
+from core.playback import PlaybackState, Timeline, format_timestamp, history_until
 from core.result import AlgorithmResult
 from visualization.trajectory_plot import trajectory_figure
 
@@ -21,10 +21,14 @@ def trajectory_view(
     revision: object,
     comparison: dict[str, AlgorithmResult] | None = None,
     prediction_horizon: float | None = None,
+    truth: pd.DataFrame | None = None,
     key: str = "trajectory",
 ) -> None:
     """Render the plot and its controls without recomputing algorithms during playback."""
     source = track if track is not None else result.tracks if result is not None else None
+    coasting = result is not None and result.metadata.get("coasting", False)
+    if truth is not None:
+        source = truth
     timeline = Timeline.from_tracks(source) if source is not None and not source.empty else None
     state_key, mode_key = f"{key}_clock", f"{key}_playback"
     mode_state_key = f"{key}_mode"
@@ -108,6 +112,7 @@ def trajectory_view(
                 function=function,
                 current_time=timestamp,
                 prediction=prediction,
+                truth=truth,
             ),
             width="stretch",
             config={"scrollZoom": True, "displaylogo": False},
@@ -175,10 +180,28 @@ def trajectory_view(
                 )
                 st.caption(
                     f"Current timestamp: {format_timestamp(timestamp)} · "
-                    f"Position: latest recorded sample · {summary}"
+                    + (
+                        "Position: latest scheduled estimate · "
+                        if coasting
+                        else "Position: latest recorded sample · "
+                    )
+                    + summary
                 )
             else:
                 st.toggle("Playback", key=mode_key, on_change=change_mode)
+        if coasting and result is not None and result.tracks is not None:
+            history = (
+                history_until(result.tracks, timestamp) if timestamp is not None else result.tracks
+            )
+            if not history.empty:
+                current = history.iloc[-1]
+                st.caption(
+                    f"Track status: {current['status']} · "
+                    f"Coast age: {current['coast_age_s']:.2f} s",
+                    help="Status at the latest expected update. Reacquired lasts one update. "
+                    "Coast age is time since the last observation; updates reset it to zero. "
+                    "Metrics and Events below describe the full run.",
+                )
         if prediction_failure:
             st.error(prediction_failure)
         elif prediction is not None:
