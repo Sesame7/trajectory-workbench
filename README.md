@@ -2,8 +2,9 @@
 
 A local Streamlit workbench for inspecting and experimenting with timestamped 2D
 trajectories. **Version 0.2.0 completes Phases 1 and 2**, retaining the original
-algorithm demonstrations. It uses Cartesian XY coordinates in metres and processes
-one selected track at a time, plus polygon coverage planning.
+algorithm demonstrations. Phase 3A adds a synthetic multi-target gating demonstration.
+It uses Cartesian XY coordinates in metres, with single-track analysis and polygon
+coverage planning alongside the new scan-based workflow.
 
 ## Capabilities
 
@@ -17,6 +18,7 @@ one selected track at a time, plus polygon coverage planning.
 - Constant-velocity, constant-acceleration and piecewise-maneuver scenarios.
 - Causal short-term prediction from the final state or current playback time.
 - Missed-detection coasting and reacquisition with a configurable synthetic gap.
+- Three-target measurement simulation and fixed-radius Euclidean gating, without association.
 - Figure-eight detection and lawn-mower coverage of polygons, including holes.
 
 The UI keeps one shell: **Controls → Data / Analysis / Parameters**, the main plot,
@@ -49,8 +51,8 @@ Choose Synthetic or CSV under Data, select a dataset/track, choose Function and
 Algorithm, set parameters, then **Run**. Changing analysis inputs hides stale
 results until Run; **Reset** restores the default demo. Operations always use the
 selected original input; preprocessing results are not automatically chained.
-Polygon datasets expose coverage planning. Missed detections exposes its dedicated
-single-estimator demonstration; other trajectories expose the general functions.
+Polygon datasets expose coverage planning. Missed detections and Three-target crossing
+expose their dedicated demonstrations; other trajectories expose the general functions.
 
 | Try | What to inspect |
 | --- | --- |
@@ -61,6 +63,7 @@ single-estimator demonstration; other trajectories expose the general functions.
 | Piecewise maneuver → State estimation → Compare estimators | All three estimators on identical observations. |
 | State estimation → Show prediction | A dashed forecast from the selected state. |
 | Missed detections → State estimation | Tracked → Coasting → Reacquired. |
+| Three-target crossing → Multi-target tracking | Current-scan predictions, gates and ambiguous candidates near 30 s. |
 | Position spike → Outlier detection | Threshold violations and retained rows. |
 | Figure eight → Pattern detection | Crossing and two-lobe detection; Circle/Open wave are negative examples. |
 | Rectangle / Concave area / Area with obstacle → Coverage planning | Survey lanes, transit, path length and coverage. |
@@ -102,7 +105,8 @@ displayed. Pause to seek; stepping also pauses. Playback stops at the end; Play
 then restarts. Changing inputs or running again restores the static view.
 
 The non-blocking Streamlit fragment updates about five times per second. Histories
-share the same cutoff; Metrics and Events/Data/Diagnostics describe the full run.
+share the same cutoff; Metrics and Events/Data/Diagnostics describe the full run,
+except in the scan-based gating demonstration where they follow the current scan.
 Normally the position marker holds the latest original sample. Coasting instead
 follows scheduled estimated states, and prediction starts at the exact playback
 time. Bounds stay fixed during ordinary playback but can expand for predictions.
@@ -222,9 +226,37 @@ The reusable helper accepts numeric/datetime schedules containing all observatio
 and starting with a measurement; trailing gaps and single observations are supported.
 The UI demonstrates one synthetic gap and does not infer missing updates from CSV.
 
+### Multi-target simulation and gating (Phase 3A)
+
+**Three-target crossing → Multi-target tracking → Euclidean gating** simulates
+60 seconds at 2 Hz. Two constant-velocity targets cross at 30 s; a third stays
+isolated. Configure measurement noise, detection probability, mean Poisson clutter
+per scan, seed and gate radius. Detections are Bernoulli trials; clutter is uniform
+within the fixed scenario window. The same seed and settings reproduce all scans.
+
+Truth contains target IDs and analytical position/velocity. Tracker-visible rows
+contain only `timestamp,measurement_id,x,y`. Observation IDs are assigned after each
+scan is shuffled and contain no target identity. A separate evaluator table retains
+truth IDs and clutter labels; gating rejects these extra measurement columns.
+
+Three explicitly supplied initial states represent pre-existing tracks, with small
+offsets from the scenario's true initial states. Existing causal CV prediction
+propagates these priors; **no measurement updates, initiation or association occur**.
+Every track/measurement pair at distance **<= gate radius** is retained. Multiple
+candidates, shared candidates, empty gates and ungated measurements remain unresolved.
+
+Playback holds the latest completed scan: measurements, predicted states and gates
+are current-scan only; truth/prediction trails show history. Static mode shows the
+final scan. Candidate rings and clutter crosses distinguish the synthetic evaluation
+view; clutter receives exactly the same gating treatment as other measurements.
+Metrics, Events and Data follow the displayed scan. Diagnostics holds evaluator-only
+labels. Runtime is gating time per scan; Diagnostics also reports full-run time.
+This is a gating demonstration, not a complete multi-target tracker. CSV remains
+single-track; no assignment, lifecycle, covariance gating or truth-based updates.
+
 ## Scope and limitations
 
-- Local Cartesian, single-track analysis; no geographic projection, live ingestion,
+- Local Cartesian analysis and synthetic multi-target gating; no geographic projection, live ingestion,
   multi-target association, gating, track confirmation/deletion or IMM/EKF/UKF.
 - No automatic tuning, uncertainty ellipses or forecast uncertainty bands. Fixed
   motion models can lag maneuvers; initialization and model mismatch affect errors.
@@ -246,10 +278,10 @@ pyproject.toml               Version, dependencies, packaging and quality config
 core/                       Track validation, results, statistics and playback clock
 data/                       Synthetic generators and CSV parsing/validation
 algorithms/                 Independent numerical/geometric functions
-  estimation.py, filtering.py, prediction.py, coasting.py
+  estimation.py, filtering.py, prediction.py, coasting.py, gating.py
   simplification.py, resampling.py, smoothing.py, outliers.py
   patterns.py, coverage.py
-visualization/trajectory_plot.py  Shared equal-scale Plotly rendering
+visualization/              Equal-scale trajectory and current-scan gating plots
 ui/                         Playback interaction and statistics display
 tests/                      Deterministic algorithm, integration and Streamlit tests
 AGENTS.md, DESIGN.md         Engineering rules and frozen UI design guidelines
@@ -286,5 +318,5 @@ and stub set when comparing results.
 
 Tests cover deterministic algorithms, invalid/short inputs, CSV validation,
 numeric/datetime playback and processing, analytical truth, identical-input
-comparison, causal prediction/coasting, reacquisition and Streamlit integration.
+comparison, causal prediction/coasting, reacquisition, scan simulation/gating and Streamlit integration.
 Browser checks separately exercise plotting, playback and file uploads.

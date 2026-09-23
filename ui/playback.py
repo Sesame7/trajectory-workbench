@@ -6,9 +6,13 @@ import pandas as pd
 import streamlit as st
 from shapely.geometry import Polygon
 
+from algorithms.gating import scan_timestamp
 from algorithms.prediction import predict_state, prediction_endpoint_error
 from core.playback import PlaybackState, Timeline, format_timestamp, history_until
 from core.result import AlgorithmResult
+from data.multi_target import MultiTargetScenario
+from ui.gating import gating_details
+from visualization.gating_plot import gating_figure
 from visualization.trajectory_plot import trajectory_figure
 
 
@@ -22,6 +26,7 @@ def trajectory_view(
     comparison: dict[str, AlgorithmResult] | None = None,
     prediction_horizon: float | None = None,
     truth: pd.DataFrame | None = None,
+    multi_target: MultiTargetScenario | None = None,
     key: str = "trajectory",
 ) -> None:
     """Render the plot and its controls without recomputing algorithms during playback."""
@@ -82,6 +87,11 @@ def trajectory_view(
             st.rerun()
         active = st.session_state[mode_state_key] and timeline is not None
         timestamp = timeline.timestamp_at(clock.position) if active and timeline else None
+        scan_time = (
+            scan_timestamp(result, timestamp)
+            if multi_target is not None and result is not None
+            else None
+        )
         prediction = None
         prediction_error = None
         prediction_failure = None
@@ -104,7 +114,9 @@ def trajectory_view(
             except ValueError as exc:
                 prediction_failure = str(exc)
         st.plotly_chart(
-            trajectory_figure(
+            gating_figure(multi_target, result, scan_time)
+            if multi_target is not None and result is not None and scan_time is not None
+            else trajectory_figure(
                 track,
                 area=area,
                 result=result,
@@ -174,14 +186,18 @@ def trajectory_view(
                 )
                 assert timestamp is not None
                 summary = (
-                    "Estimator metrics summarize the full run; prediction follows this time."
+                    "Gates, metrics and tables show the latest scan."
+                    if multi_target is not None
+                    else "Estimator metrics summarize the full run; prediction follows this time."
                     if prediction is not None
                     else "Results below summarize the full run."
                 )
                 st.caption(
                     f"Current timestamp: {format_timestamp(timestamp)} · "
                     + (
-                        "Position: latest scheduled estimate · "
+                        "Scan playback · "
+                        if multi_target is not None
+                        else "Position: latest scheduled estimate · "
                         if coasting
                         else "Position: latest recorded sample · "
                     )
@@ -189,6 +205,8 @@ def trajectory_view(
                 )
             else:
                 st.toggle("Playback", key=mode_key, on_change=change_mode)
+        if multi_target is not None and result is not None and scan_time is not None:
+            gating_details(multi_target, result, scan_time)
         if coasting and result is not None and result.tracks is not None:
             history = (
                 history_until(result.tracks, timestamp) if timestamp is not None else result.tracks

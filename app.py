@@ -17,6 +17,7 @@ from algorithms.estimation import (
     kalman_ca,
 )
 from algorithms.filtering import kalman_cv
+from algorithms.gating import predict_gate_timeline
 from algorithms.outliers import detect_outliers
 from algorithms.patterns import detect_figure_eight
 from algorithms.resampling import resample_uniform
@@ -34,6 +35,7 @@ from data.generators import (
     generate_missed_detections,
     generate_track,
 )
+from data.multi_target import MULTI_TARGET_DATASET, generate_multi_target
 from ui.playback import trajectory_view
 from ui.statistics import track_statistics_view
 
@@ -46,6 +48,7 @@ ALGORITHMS = {
     "Preprocessing": "Uniform-time resampling",
     "Smoothing": "Moving Average",
     "Outlier detection": "XY threshold rules",
+    "Multi-target tracking": "Euclidean gating",
 }
 
 # Streamlit provides container gaps, but no padding or metric typography controls.
@@ -76,6 +79,8 @@ def dataset_changed() -> None:
     st.session_state["function"] = (
         "Coverage planning"
         if dataset in AREA_DATASETS
+        else "Multi-target tracking"
+        if dataset == MULTI_TARGET_DATASET
         else "Filtering"
         if dataset == "Noisy constant velocity"
         else "State estimation"
@@ -102,6 +107,7 @@ def main() -> None:
     truth = None
     import_error = None
     import_id = None
+    multi_target = None
     with st.sidebar, st.container(key="controls", gap="xsmall"):
         st.header("Controls")
         st.subheader("Data")
@@ -111,12 +117,27 @@ def main() -> None:
         if source == "Synthetic":
             dataset = st.selectbox(
                 "Synthetic dataset",
-                [*TRACK_DATASETS, MISSED_DATASET, *AREA_DATASETS],
+                [*TRACK_DATASETS, MISSED_DATASET, MULTI_TARGET_DATASET, *AREA_DATASETS],
                 key="dataset",
                 on_change=dataset_changed,
             )
             is_area = dataset in AREA_DATASETS
-            if not is_area:
+            if dataset == MULTI_TARGET_DATASET:
+                noise = st.slider(
+                    "Measurement noise std (m)", 0.0, 8.0, 2.0, 0.1, key="multi_noise"
+                )
+                probability = st.slider("Detection probability", 0.0, 1.0, 0.85, 0.05)
+                clutter = st.slider("Mean clutter per scan", 0.0, 5.0, 1.0, 0.25)
+                seed = st.number_input("Random seed", 0, 2**32 - 1, 7, 1, key="seed")
+                dataset_params = {
+                    "noise_std": noise,
+                    "detection_probability": probability,
+                    "clutter_rate": clutter,
+                    "seed": seed,
+                }
+                multi_target = generate_multi_target(**dataset_params)
+                st.caption("3 targets · 2 Hz · 60 s · crossing near 30 s")
+            elif not is_area:
                 points = st.slider("Samples", 101, 2001, 401, 100, key="points")
                 st.session_state.setdefault("noise_std", 0.3)
                 noise = st.slider("Measurement noise std (m)", 0.0, 8.0, step=0.1, key="noise_std")
@@ -177,9 +198,15 @@ def main() -> None:
         functions = (
             ["Coverage planning"]
             if is_area
+            else ["Multi-target tracking"]
+            if multi_target is not None
             else ["State estimation"]
             if dataset == MISSED_DATASET
-            else [name for name in ALGORITHMS if name != "Coverage planning"]
+            else [
+                name
+                for name in ALGORITHMS
+                if name not in {"Coverage planning", "Multi-target tracking"}
+            ]
         )
         default_function = "Filtering" if dataset == "Noisy constant velocity" else "Simplification"
         st.session_state.setdefault(
@@ -206,7 +233,13 @@ def main() -> None:
         )
         st.subheader("Parameters")
         params = {}
-        if function == "Simplification":
+        if function == "Multi-target tracking":
+            params["radius"] = st.number_input("Gate radius (m)", 0.1, 50.0, 8.0, 0.5)
+            st.caption(
+                "Supplied initial states; CV prediction only. Candidates never update tracks. "
+                "Truth/clutter labels are shown only for synthetic evaluation."
+            )
+        elif function == "Simplification":
             # A single imported sample is valid; LTTB already returns short tracks unchanged.
             target_limit = max(2, points or 2)
             st.session_state.setdefault("target_points", 60)
@@ -335,7 +368,10 @@ def main() -> None:
             if show_prediction:
                 prediction_horizon = horizon
         run = st.button(
-            "Run", type="primary", width="stretch", disabled=not is_area and track is None
+            "Run",
+            type="primary",
+            width="stretch",
+            disabled=not is_area and track is None and multi_target is None,
         )
         st.button("Reset", on_click=reset, width="stretch")
 
@@ -356,7 +392,14 @@ def main() -> None:
         started = perf_counter()
         try:
             # Dataset/function options guarantee the matching input is present.
-            if compare:
+            if multi_target is not None:
+                result = predict_gate_timeline(
+                    multi_target.initial_states,
+                    multi_target.timestamps,
+                    multi_target.measurements,
+                    **params,
+                )
+            elif compare:
                 assert track is not None
                 st.session_state["comparison_results"] = compare_estimators(track, **params)
                 result = None
@@ -423,9 +466,16 @@ def main() -> None:
             comparison=comparison,
             prediction_horizon=prediction_horizon,
             truth=truth,
+            multi_target=multi_target,
             function=function,
             revision=(signature, id(result), id(comparison)),
         )
+    if multi_target is not None:
+        if result is None:
+            st.info(
+                "Preview · Select parameters and press Run to compute scan predictions and gates."
+            )
+        return
     if comparison is not None:
         with st.container(key="metrics", gap="small"):
             st.subheader("Metrics")
