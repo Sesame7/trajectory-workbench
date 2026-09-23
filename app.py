@@ -413,7 +413,7 @@ def main() -> None:
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
         title_algorithm = "Estimator comparison" if compare else algorithm
-        st.caption(f"Phase 2B-2 · {dataset} · {title_algorithm} · Cartesian XY in metres")
+        st.caption(f"v0.2.0 · {dataset} · {title_algorithm} · Cartesian XY in metres")
         if import_error:
             st.error(f"CSV import failed: {import_error}")
         trajectory_view(

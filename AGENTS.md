@@ -2,12 +2,12 @@
 
 ## Current scope
 
-The implemented scope is documented in README.md through Phase 2A-2. References
-below to V0.1 scope and completion criteria describe the original milestone;
-explicitly requested later phases have added playback, CSV import, preprocessing,
-state estimation and estimator comparison. Preserve those capabilities and apply
-the engineering rules below to subsequent work. Historical future-work lists do
-not authorize additional features.
+README.md documents version 0.2.0, with Phases 1 and 2 complete: playback, CSV
+import, preprocessing, state estimation/comparison, prediction, and single-track
+coasting/reacquisition, alongside the original demonstrations. Preserve these
+capabilities and apply the engineering rules below to subsequent work. V0.1 scope
+and completion criteria below describe the original milestone, not current feature
+limits. Historical future-work lists do not authorize additional features.
 
 ## 1. Primary objective
 
@@ -213,7 +213,7 @@ The trajectory canvas is the primary visual focus.
 
 The application shell should remain consistent across algorithms. Do not create a different page layout or visual language for each algorithm.
 
-## 13. Scope restrictions for V0.1
+## 13. Historical scope restrictions for V0.1
 
 Do not add unless explicitly required:
 
@@ -234,7 +234,7 @@ Do not add unless explicitly required:
 
 Potential future algorithms such as Douglas-Peucker, Visvalingam, CA/IMM filters, DTW, geofencing, clustering, Hungarian association, JPDA, multi-agent coverage, and real-world data sources are intentionally out of scope for V0.1.
 
-## 14. Definition of done for V0.1
+## 14. Historical definition of done for V0.1
 
 V0.1 is complete when all of the following are true:
 
