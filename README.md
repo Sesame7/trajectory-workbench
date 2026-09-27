@@ -241,8 +241,8 @@ truth IDs and clutter labels; gating rejects these extra measurement columns.
 
 Three explicitly supplied initial states represent pre-existing tracks, with small
 offsets from the scenario's true initial states. Existing causal CV prediction
-propagates these priors; **association decisions do not update the states**. No track
-initiation or lifecycle is integrated into this demo.
+propagates these priors; **association decisions do not update the motion states**.
+Association modes also display lifecycle metadata, independently of those fixed priors.
 Every track/measurement pair at distance **<= gate radius** is retained. Multiple
 candidates, shared candidates, empty gates and ungated measurements remain visible
 in the original **Euclidean gating** mode.
@@ -273,25 +273,35 @@ is also reported as a subset. Scoring uses an explicit initial-track-to-target m
 only after association, never an identity inferred from observation IDs. No scoring
 data feeds back into decisions. Runtime measures the selected gating/association
 operation per scan, excluding evaluation; Diagnostics also reports full-run time.
-CSV remains single-track; no integrated track lifecycle, covariance gating or truth-based updates.
+CSV remains single-track; no complete tracker, covariance gating or truth-based updates.
 
-### Track lifecycle foundation (Phase 3C-1)
+### Track lifecycle (Phases 3C-1 / 3C-2)
 
-`algorithms/lifecycle.py` provides a standalone metadata state machine, without UI or
-motion-estimator integration. `LifecycleManager.update(matches, unmatched_measurement_ids)`
+`algorithms/lifecycle.py` provides a metadata state machine, separate from motion
+estimation. `LifecycleManager.update(matches, unmatched_measurement_ids)`
 consumes existing decisions once per scan, including empty scans. Birth counts as hit
 one; three consecutive hits confirm a track. A tentative miss deletes immediately.
 Confirmed tracks coast on the first miss, reacquire on a match (resetting misses), and
 delete on the fifth consecutive miss. Constructor thresholds are internally configurable.
 IDs have increasing numeric suffixes and are never reused within a manager/run.
 Immutable records and ordered, scan-indexed events retain deleted history; deleted
-tracks cannot be updated or revived. Lifecycle uses no truth/clutter labels. Connecting
-these records/events to the demo and later full tracking remains separate work.
+tracks cannot be updated or revived. Lifecycle uses no truth/clutter labels.
+
+In either association mode, a supplied prior's first assignment creates one tentative
+lifecycle record; later assignments drive hits and missing assignments drive misses.
+The compact status table lists active records and their prior IDs; counts include
+deleted records so far. Events shows lifecycle transitions through the selected scan,
+with deleted records retained in Diagnostics. Replay starts fresh for each selected
+scan, so seeking never mutates a persistent lifecycle manager or exposes future events.
+After deletion, later assignments to that prior cannot revive or replace its record.
+The original plot still shows all fixed priors and Phase 3B decisions, independently
+of lifecycle status. Unmatched observations do not create motion tracks or lifecycle
+records in this adapter. Full initiation and Kalman/lifecycle feedback remain Phase 3D.
 
 ## Scope and limitations
 
 - Local Cartesian analysis and synthetic multi-target gating/association; no geographic
-  projection, live ingestion, integrated track confirmation/deletion or IMM/EKF/UKF.
+  projection, live ingestion, complete scan-to-scan tracking or IMM/EKF/UKF.
 - No automatic tuning, uncertainty ellipses or forecast uncertainty bands. Fixed
   motion models can lag maneuvers; initialization and model mismatch affect errors.
 - Figure-eight detection is a heuristic for one closed two-lobe cycle, not a general
@@ -314,7 +324,7 @@ data/                       Synthetic generators and CSV parsing/validation
 algorithms/                 Independent numerical/geometric functions
   estimation.py, filtering.py, prediction.py, coasting.py, gating.py, association.py
   simplification.py, resampling.py, smoothing.py, outliers.py
-  patterns.py, coverage.py, lifecycle.py
+  patterns.py, coverage.py, lifecycle.py, lifecycle_replay.py
 visualization/              Equal-scale trajectory and current-scan gating plots
 ui/                         Playback interaction and statistics display
 tests/                      Deterministic algorithm, integration and Streamlit tests

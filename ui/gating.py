@@ -2,6 +2,7 @@
 
 import streamlit as st
 
+from algorithms.lifecycle_replay import replay_association_lifecycle
 from core.playback import Timestamp, format_timestamp
 from core.result import AlgorithmResult
 from data.association_evaluation import evaluate_associations
@@ -20,12 +21,13 @@ def gating_details(
     metrics = result.metadata["association_scan_metrics" if associated else "scan_metrics"]
     values = metrics.loc[metrics["timestamp"] == stamp].iloc[0].drop("timestamp").to_dict()
     runtime = values.pop("Runtime (ms)")
-    matches, evaluation = None, None
+    matches, evaluation, lifecycle = None, None, None
     if associated:
         all_matches = result.metadata["association_pairs"]
         matches = all_matches.loc[all_matches.timestamp == stamp]
         evaluation = evaluate_associations(matches, labels, demo_track_truth())
         values.update(evaluation.metrics)
+        lifecycle = replay_association_lifecycle(result, stamp)
     else:
         values["Known clutter (demo)"] = int(labels["is_clutter"].sum())
     values["Runtime (ms)"] = runtime
@@ -47,8 +49,47 @@ def gating_details(
                 st.columns(len(group), gap="xsmall"), group, strict=True
             ):
                 column.metric(label, f"{value:.2f}" if label == "Runtime (ms)" else int(value))
+    if lifecycle is not None:
+        with st.container(gap="xsmall"):
+            st.caption(
+                "Lifecycle · "
+                + " · ".join(f"{label}: {value}" for label, value in lifecycle.metrics.items())
+            )
+            st.caption(
+                "Active lifecycle records · first assignment starts a tentative record. "
+                "The plot retains fixed demo priors, including those whose lifecycle ended."
+            )
+            if lifecycle.active_tracks.empty:
+                st.caption("No active lifecycle tracks at this scan.")
+            else:
+                display_tracks = lifecycle.active_tracks[
+                    [
+                        "prior_track_id",
+                        "track_id",
+                        "state",
+                        "consecutive_hits",
+                        "consecutive_misses",
+                    ]
+                ].copy()
+
+                display_tracks.columns = [
+                    "Prior track",
+                    "Lifecycle ID",
+                    "Status",
+                    "Consecutive hits",
+                    "Consecutive misses",
+                ]
+
+                st.dataframe(
+                    display_tracks,
+                    hide_index=True,
+                    width="stretch",
+                )
     events, data, diagnostics = st.tabs(["Events", "Data", "Diagnostics"])
     with events:
+        if lifecycle is not None:
+            st.caption("Lifecycle events through this scan · ordered by time and transition.")
+            st.dataframe(lifecycle.events, hide_index=True, width="stretch")
         if matches is not None:
             st.caption(
                 "Matched pairs · association distance: m · "
@@ -71,6 +112,12 @@ def gating_details(
                 st.caption(name)
                 st.dataframe(rows.loc[rows.timestamp == stamp], hide_index=True, width="stretch")
     with diagnostics:
+        if lifecycle is not None:
+            st.caption(
+                "Lifecycle history includes deleted records. Later assignments cannot revive them. "
+                "Unmatched observations do not initiate motion tracks."
+            )
+            st.dataframe(lifecycle.records, hide_index=True, width="stretch")
         tables = {
             "scan_metrics",
             "association_scan_metrics",
