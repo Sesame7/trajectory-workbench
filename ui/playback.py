@@ -10,9 +10,12 @@ from algorithms.gating import scan_timestamp
 from algorithms.prediction import predict_state, prediction_endpoint_error
 from core.playback import PlaybackState, Timeline, format_timestamp, history_until
 from core.result import AlgorithmResult
+from core.tracking_view import tracker_view
 from data.multi_target import MultiTargetScenario
 from ui.gating import gating_details
+from ui.tracking import tracking_details
 from visualization.gating_plot import gating_figure
+from visualization.tracking_plot import tracking_figure
 from visualization.trajectory_plot import trajectory_figure
 
 
@@ -34,6 +37,12 @@ def trajectory_view(
     coasting = result is not None and result.metadata.get("coasting", False)
     if truth is not None:
         source = truth
+    complete_tracker = result is not None and result.metadata.get("complete_tracker", False)
+    if complete_tracker and multi_target is not None:
+        # Use the scan clock even before any birth or after every track has been deleted.
+        source = pd.DataFrame(
+            {"track_id": "scans", "timestamp": multi_target.timestamps, "x": 0.0, "y": 0.0}
+        )
     timeline = Timeline.from_tracks(source) if source is not None and not source.empty else None
     state_key, mode_key = f"{key}_clock", f"{key}_playback"
     mode_state_key = f"{key}_mode"
@@ -87,8 +96,15 @@ def trajectory_view(
             st.rerun()
         active = st.session_state[mode_state_key] and timeline is not None
         timestamp = timeline.timestamp_at(clock.position) if active and timeline else None
+        view = (
+            tracker_view(result, multi_target.measurements, timestamp)
+            if complete_tracker and result is not None and multi_target is not None
+            else None
+        )
         scan_time = (
-            scan_timestamp(result, timestamp)
+            view.timestamp
+            if view is not None
+            else scan_timestamp(result, timestamp)
             if multi_target is not None and result is not None
             else None
         )
@@ -114,7 +130,9 @@ def trajectory_view(
             except ValueError as exc:
                 prediction_failure = str(exc)
         st.plotly_chart(
-            gating_figure(multi_target, result, scan_time)
+            tracking_figure(multi_target, result, view)
+            if multi_target is not None and result is not None and view is not None
+            else gating_figure(multi_target, result, scan_time)
             if multi_target is not None and result is not None and scan_time is not None
             else trajectory_figure(
                 track,
@@ -186,7 +204,9 @@ def trajectory_view(
                 )
                 assert timestamp is not None
                 summary = (
-                    "Gates, metrics and tables show the latest scan."
+                    "Tracks, metrics and tables show the latest scan."
+                    if complete_tracker
+                    else "Gates, metrics and tables show the latest scan."
                     if multi_target is not None
                     else "Estimator metrics summarize the full run; prediction follows this time."
                     if prediction is not None
@@ -206,7 +226,10 @@ def trajectory_view(
             else:
                 st.toggle("Playback", key=mode_key, on_change=change_mode)
         if multi_target is not None and result is not None and scan_time is not None:
-            gating_details(multi_target, result, scan_time)
+            if view is not None:
+                tracking_details(multi_target, result, view)
+            else:
+                gating_details(multi_target, result, scan_time)
         if coasting and result is not None and result.tracks is not None:
             history = (
                 history_until(result.tracks, timestamp) if timestamp is not None else result.tracks

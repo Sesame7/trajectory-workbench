@@ -2,7 +2,9 @@
 
 A local Streamlit workbench for inspecting and experimenting with timestamped 2D
 trajectories. **Version 0.2.0 completes Phases 1 and 2**, retaining the original
-algorithm demonstrations. Phases 3A and 3B-1 add synthetic multi-target gating and association.
+algorithm demonstrations. Phase 3 now adds synthetic multi-target simulation, gating,
+association, lifecycle demonstrations and a complete Kalman CV tracker workflow.
+Final Phase 3 release verification and versioning remain separate.
 It uses Cartesian XY coordinates in metres, with single-track analysis and polygon
 coverage planning alongside the new scan-based workflow.
 
@@ -19,6 +21,8 @@ coverage planning alongside the new scan-based workflow.
 - Causal short-term prediction from the final state or current playback time.
 - Missed-detection coasting and reacquisition with a configurable synthetic gap.
 - Three-target simulation, Euclidean gating, and greedy/global one-to-one association.
+- Complete multi-target CV tracking from anonymous observations, with initiation,
+  lifecycle, scan playback and separate synthetic evaluation.
 - Figure-eight detection and lawn-mower coverage of polygons, including holes.
 
 The UI keeps one shell: **Controls → Data / Analysis / Parameters**, the main plot,
@@ -64,6 +68,7 @@ expose their dedicated demonstrations; other trajectories expose the general fun
 | State estimation → Show prediction | A dashed forecast from the selected state. |
 | Missed detections → State estimation | Tracked → Coasting → Reacquired. |
 | Three-target crossing → Multi-target tracking | Current-scan predictions, gates and ambiguous candidates near 30 s. |
+| Three-target crossing → Complete tracker — Greedy / Hungarian | Tracks created from observations, measurement updates, coasting and lifecycle history. |
 | Position spike → Outlier detection | Threshold violations and retained rows. |
 | Figure eight → Pattern detection | Crossing and two-lobe detection; Circle/Open wave are negative examples. |
 | Rectangle / Concave area / Area with obstacle → Coverage planning | Survey lanes, transit, path length and coverage. |
@@ -106,7 +111,8 @@ then restarts. Changing inputs or running again restores the static view.
 
 The non-blocking Streamlit fragment updates about five times per second. Histories
 share the same cutoff; Metrics and Events/Data/Diagnostics describe the full run,
-except in the scan-based gating demonstration where they follow the current scan.
+except in scan-based multi-target workflows, where they follow the current scan
+(lifecycle events and created/deleted counts accumulate through that scan).
 Normally the position marker holds the latest original sample. Coasting instead
 follows scheduled estimated states, and prediction starts at the exact playback
 time. Bounds stay fixed during ordinary playback but can expand for predictions.
@@ -298,9 +304,15 @@ After deletion, later assignments to that prior cannot revive or replace its rec
 The original plot still shows all fixed priors and Phase 3B decisions, independently
 of lifecycle status. Unmatched observations do not create motion tracks or lifecycle
 records in this adapter. Full initiation and Kalman/lifecycle feedback live in the
-separate Phase 3D-1 core below, without changing this demonstration.
+complete tracker below, without changing this demonstration.
 
-### Multi-target tracker core (Phase 3D-1; Python API only)
+### Complete multi-target tracking (Phases 3D-1 / 3D-2)
+
+Choose **Three-target crossing → Multi-target tracking → Complete tracker — Greedy**
+or **Complete tracker — Hungarian**. Both begin with no supplied tracks, reuse the
+simulation and gate-radius controls, and run the same core with the selected
+association method. The original gating, association and lifecycle demo modes remain
+available alongside them.
 
 `algorithms.tracking.track_measurements(measurements, timestamps)` starts with no
 tracks. Supply only `timestamp,measurement_id,x,y` and an explicit increasing scan
@@ -318,13 +330,40 @@ Results retain per-scan state/covariance snapshots, measurement IDs, update kind
 lifecycle events, pre-update predictions, candidates and matches. `measurement_updated`
 includes initialization; `update_kind` distinguishes it from correction or prediction
 only. Deleted tracks retain their final row but never participate again. Results are
-deterministic and use no future measurements. Streamlit integration and truth-based
-tracking evaluation remain Phase 3D-2; existing demo workflows are unchanged.
+deterministic and use no future measurements. The UI uses these internal noise defaults;
+the simulation's measurement-noise control changes observations, not filter tuning.
+
+Playback reads recorded states on the shared scan timeline, including empty scans.
+Seeking never mutates or reruns a live tracker. Current anonymous observations,
+association lines from pre-update predictions, estimated positions and lifecycle
+symbols follow the selected scan. Persistent blue trails show active tracks; muted
+deleted trails are history only. Open circles, filled circles and orange diamonds
+identify Tentative, Confirmed and Coasting states. Truth is labeled evaluation-only.
+Static mode displays the final scan. Events retains ordered transitions through the
+selected scan; Data shows observations and unmatched observations that initiate tracks.
+Diagnostics includes state history, evaluation identities and scored updates.
+
+Evaluation runs **after tracking**, never feeding labels or identities into decisions.
+Each track's evaluation identity is fixed to the hidden target label of its birth
+observation. Births themselves are not scored associations. A later match is correct
+only if its non-clutter label agrees with that birth identity. Clutter-born tracks
+have no target identity and cannot score correct matches. Incorrect includes clutter
+assignments, which are also reported separately. Identities never change to improve
+scores; neither association method is ranked.
+
+Metrics report current active/Tentative/Confirmed/Coasting counts and current-scan
+correct/incorrect/clutter assignments, plus cumulative created/deleted counts.
+Confirmed-position RMSE (m) compares anchored Confirmed tracks with their birth
+target's truth at the exact scan time, or N/A when none can be scored. Multiple tracks
+may share a truth identity; clutter-born tracks are excluded from position error.
+This deliberately simple evaluation does not penalize duplicate/missing tracks via
+a global truth assignment. Runtime is the full tracker replay in ms, excluding
+evaluation. ID-switch and fragmentation metrics remain future evaluation work.
 
 ## Scope and limitations
 
-- Local Cartesian analysis and synthetic multi-target gating/association; no geographic
-  projection, live ingestion, a complete-tracker UI or IMM/EKF/UKF.
+- Local Cartesian analysis and synthetic multi-target tracking; no geographic
+  projection, live ingestion, multi-target CSV import or IMM/EKF/UKF.
 - No automatic tuning, uncertainty ellipses or forecast uncertainty bands. Fixed
   motion models can lag maneuvers; initialization and model mismatch affect errors.
 - Figure-eight detection is a heuristic for one closed two-lobe cycle, not a general
@@ -342,14 +381,14 @@ tracking evaluation remain Phase 3D-2; existing demo workflows are unchanged.
 app.py                       Streamlit shell and workflow controls
 pyproject.toml               Version, dependencies, packaging and quality configuration
 .streamlit/config.toml       Theme and local UI configuration
-core/                       Track validation, results, statistics and playback clock
-data/                       Synthetic generators and CSV parsing/validation
+core/                       Validation, results, statistics, playback clock and tracker scan views
+data/                       Synthetic generators, CSV parsing and separate truth evaluation
 algorithms/                 Independent numerical/geometric functions
   estimation.py, filtering.py, prediction.py, coasting.py, gating.py, association.py
   simplification.py, resampling.py, smoothing.py, outliers.py
   patterns.py, coverage.py, lifecycle.py, lifecycle_replay.py, tracking.py
-visualization/              Equal-scale trajectory and current-scan gating plots
-ui/                         Playback interaction and statistics display
+visualization/              Equal-scale trajectory, gating and complete-tracker plots
+ui/                         Playback interaction, scan results and statistics display
 tests/                      Deterministic algorithm, integration and Streamlit tests
 AGENTS.md, DESIGN.md         Engineering rules and frozen UI design guidelines
 ```

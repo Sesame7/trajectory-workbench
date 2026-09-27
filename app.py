@@ -24,6 +24,7 @@ from algorithms.patterns import detect_figure_eight
 from algorithms.resampling import resample_uniform
 from algorithms.simplification import BUCKET_STRATEGIES, simplify_lttb
 from algorithms.smoothing import smooth_moving_average, smooth_savgol
+from algorithms.tracking import track_measurements
 from core.playback import format_timestamp
 from core.result import AlgorithmResult
 from core.statistics import trajectory_statistics
@@ -39,6 +40,7 @@ from data.generators import (
 from data.multi_target import MULTI_TARGET_DATASET, generate_multi_target
 from ui.playback import trajectory_view
 from ui.statistics import track_statistics_view
+from ui.tracking import COMPLETE_TRACKER_MODES
 
 ALGORITHMS = {
     "Simplification": "Largest Triangle Three Buckets (LTTB)",
@@ -226,7 +228,7 @@ def main() -> None:
             "Algorithm",
             ["Moving Average", "Savitzky–Golay"]
             if function == "Smoothing"
-            else ["Euclidean gating", *ASSOCIATION_METHODS]
+            else ["Euclidean gating", *ASSOCIATION_METHODS, *COMPLETE_TRACKER_MODES]
             if function == "Multi-target tracking"
             else list(ESTIMATORS)
             if function == "State estimation"
@@ -240,7 +242,10 @@ def main() -> None:
         if function == "Multi-target tracking":
             params["radius"] = st.number_input("Gate radius (m)", 0.1, 50.0, 8.0, 0.5)
             st.caption(
-                "Supplied initial states; CV prediction only. "
+                "Anonymous observations initiate tracks; Kalman CV updates or coasts. "
+                "Truth is used only for evaluation."
+                if algorithm in COMPLETE_TRACKER_MODES
+                else "Supplied initial states; CV prediction only. "
                 "Association decisions do not update states. "
                 "Truth/clutter labels are shown only for synthetic evaluation."
             )
@@ -398,14 +403,25 @@ def main() -> None:
         try:
             # Dataset/function options guarantee the matching input is present.
             if multi_target is not None:
-                result = predict_gate_timeline(
-                    multi_target.initial_states,
-                    multi_target.timestamps,
-                    multi_target.measurements,
-                    **params,
-                )
-                if algorithm in ASSOCIATION_METHODS:
-                    result = associate_timeline(result, multi_target.measurements, method=algorithm)
+                if algorithm in COMPLETE_TRACKER_MODES:
+                    result = track_measurements(
+                        multi_target.measurements,
+                        multi_target.timestamps,
+                        method=COMPLETE_TRACKER_MODES[algorithm],
+                        gate_radius=params["radius"],
+                    )
+                    result.metadata["complete_tracker"] = True
+                else:
+                    result = predict_gate_timeline(
+                        multi_target.initial_states,
+                        multi_target.timestamps,
+                        multi_target.measurements,
+                        **params,
+                    )
+                    if algorithm in ASSOCIATION_METHODS:
+                        result = associate_timeline(
+                            result, multi_target.measurements, method=algorithm
+                        )
             elif compare:
                 assert track is not None
                 st.session_state["comparison_results"] = compare_estimators(track, **params)
@@ -482,7 +498,12 @@ def main() -> None:
     if multi_target is not None:
         if result is None:
             st.info(
-                "Preview · Select parameters and press Run to compute scan predictions and gates."
+                "Preview · Press Run to create tracks from anonymous observations."
+                if algorithm in COMPLETE_TRACKER_MODES
+                else (
+                    "Preview · Select parameters and press Run to compute scan "
+                    "predictions and gates."
+                )
             )
         return
     if comparison is not None:
