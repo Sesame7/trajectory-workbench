@@ -422,8 +422,10 @@ def main() -> None:
                 elif function == "State estimation":
                     if coasting:
                         assert truth is not None
+                        expected_timestamps = truth["timestamp"]
+                        assert isinstance(expected_timestamps, pd.Series)
                         result = coast_track(
-                            track, truth["timestamp"], estimator=algorithm, truth=truth, **params
+                            track, expected_timestamps, estimator=algorithm, truth=truth, **params
                         )
                     elif algorithm == "Alpha-Beta":
                         result = alpha_beta(track, **params)

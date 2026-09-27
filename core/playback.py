@@ -27,9 +27,12 @@ class Timeline:
             raise ValueError("Missing trajectory column: track_id")
         for _, track in tracks.groupby("track_id", sort=False, dropna=False):
             validate_track(track)
-        stamps = tracks["timestamp"].drop_duplicates().sort_values()
+        stamps = tracks["timestamp"]
+        assert isinstance(stamps, pd.Series)
+        stamps = stamps.drop_duplicates().sort_values()
         if pd.api.types.is_datetime64_any_dtype(stamps):
             origin = pd.Timestamp(stamps.iloc[0])
+            assert isinstance(origin, pd.Timestamp)  # validate_track already rejects NaT.
             seconds = (stamps - origin).dt.total_seconds()
         else:
             origin = float(stamps.iloc[0])
@@ -43,7 +46,10 @@ class Timeline:
     def timestamp_at(self, seconds: float) -> Timestamp:
         seconds = min(max(seconds, 0.0), self.duration)
         if isinstance(self.origin, pd.Timestamp):
-            return self.origin + pd.Timedelta(seconds=seconds)
+            result = self.origin + pd.Timedelta(seconds=seconds)
+            if not isinstance(result, pd.Timestamp):
+                raise ValueError("Timestamp arithmetic produced NaT.")
+            return result
         return self.origin + seconds
 
     def step(self, seconds: float, direction: Literal[-1, 1]) -> float:

@@ -19,8 +19,10 @@ def clustered_track() -> pd.DataFrame:
 def test_time_balanced_exact_original_rows_and_endpoints(target, datetime):
     track = generate_track("Irregular sampling", noise_std=0.4, seed=12)
     if datetime:
+        timestamps = track["timestamp"]
+        assert isinstance(timestamps, pd.Series)
         track["timestamp"] = pd.Timestamp("2026-01-01", tz="Asia/Shanghai") + pd.to_timedelta(
-            track["timestamp"], unit="s"
+            timestamps, unit="s"
         )
     # Row labels are not positional indices, and optional fields must survive.
     track.index = pd.Index(np.arange(len(track)) * 3 + 100)
@@ -116,8 +118,10 @@ def test_interval_metrics_and_datetime_selections_match_numeric(strategy):
     intervals = np.diff(numeric.tracks["timestamp"].to_numpy(float))
     assert numeric.metrics["Mean selected interval (s)"] == pytest.approx(intervals.mean())
     assert numeric.metrics["Max selected interval (s)"] == pytest.approx(intervals.max())
+    timestamps = track["timestamp"]
+    assert isinstance(timestamps, pd.Series)
     track["timestamp"] = pd.Timestamp("2026-01-01", tz="UTC") + pd.to_timedelta(
-        track["timestamp"], unit="s"
+        timestamps, unit="s"
     )
     dated = simplify_lttb(track, 7, bucket_strategy=strategy)
     assert dated.tracks is not None

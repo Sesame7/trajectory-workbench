@@ -18,7 +18,9 @@ def validate_track(track: pd.DataFrame) -> np.ndarray:
         raise ValueError(f"Missing trajectory columns: {', '.join(sorted(missing))}")
     if track.empty:
         return np.empty(0)
-    if track["track_id"].isna().any() or track["track_id"].nunique() != 1:
+    ids = track["track_id"]
+    assert isinstance(ids, pd.Series)
+    if ids.isna().any() or ids.nunique() != 1:
         raise ValueError("Provide exactly one non-null track_id per algorithm call.")
     try:
         xy = track[["x", "y"]].to_numpy(dtype=float)

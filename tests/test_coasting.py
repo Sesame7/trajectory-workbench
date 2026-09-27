@@ -21,8 +21,10 @@ def scenario(dated=False):
     measurements, truth = generate_missed_detections(points=121, missing_start=40, missing_end=60)
     if dated:
         for frame in (measurements, truth):
+            timestamps = frame["timestamp"]
+            assert isinstance(timestamps, pd.Series)
             frame["timestamp"] = pd.Timestamp("2026-01-01", tz="UTC") + pd.to_timedelta(
-                frame["timestamp"], unit="s"
+                timestamps, unit="s"
             )
     return measurements, truth
 
@@ -58,7 +60,9 @@ def test_generator_preserves_complete_analytical_truth_and_seeded_observations()
 def test_coasting_transitions_age_reacquisition_and_unmodified_updates(method, dated):
     measurements, truth = scenario(dated)
     before = measurements.copy(deep=True)
-    result = coast_track(measurements, truth["timestamp"], estimator=method, truth=truth)
+    timestamps = truth["timestamp"]
+    assert isinstance(timestamps, pd.Series)
+    result = coast_track(measurements, timestamps, estimator=method, truth=truth)
     output = result.tracks
     assert output is not None and result.events is not None
     assert len(output) == len(truth)
@@ -107,14 +111,14 @@ def test_coasting_transitions_age_reacquisition_and_unmodified_updates(method, d
 @pytest.mark.parametrize("dated", [False, True])
 def test_gap_is_causal_and_uses_existing_motion_propagation(method, dated):
     measurements, truth = scenario(dated)
-    reference = truth["timestamp"].iloc[59]
-    original = coast_track(measurements, truth["timestamp"], estimator=method).tracks
+    timestamps = truth["timestamp"]
+    assert isinstance(timestamps, pd.Series)
+    reference = timestamps.iloc[59]
+    original = coast_track(measurements, timestamps, estimator=method).tracks
     changed = measurements.copy()
     changed.loc[changed["timestamp"] > reference, ["x", "y"]] += 10000
-    altered = coast_track(changed, truth["timestamp"], estimator=method).tracks
-    prefix = coast_track(
-        measurements.iloc[:40], truth["timestamp"].iloc[:60], estimator=method
-    ).tracks
+    altered = coast_track(changed, timestamps, estimator=method).tracks
+    prefix = coast_track(measurements.iloc[:40], timestamps.iloc[:60], estimator=method).tracks
     assert original is not None and altered is not None and prefix is not None
     assert_frame_equal(original.iloc[:60], altered.iloc[:60])
     assert_frame_equal(original.iloc[:60], prefix)
@@ -153,11 +157,13 @@ def test_irregular_timeline_no_truth_and_short_tracks():
 
 def test_invalid_schedule_parameters_and_intervals():
     measurements, truth = scenario()
-    for times in [pd.Series([], dtype=float), pd.Series([1.0, 0.0]), truth["timestamp"].iloc[1:]]:
+    timestamps = truth["timestamp"]
+    assert isinstance(timestamps, pd.Series)
+    for times in [pd.Series([], dtype=float), pd.Series([1.0, 0.0]), timestamps.iloc[1:]]:
         with pytest.raises(ValueError):
             coast_track(measurements, times)
     with pytest.raises(ValueError, match="initial measurement"):
-        coast_track(measurements.iloc[:0], truth["timestamp"])
+        coast_track(measurements.iloc[:0], timestamps)
     with pytest.raises(ValueError, match="same time type"):
         coast_track(measurements, pd.Series(pd.date_range("2026-01-01", periods=121)))
     for kwargs in [
@@ -166,7 +172,7 @@ def test_invalid_schedule_parameters_and_intervals():
         {"estimator": "Alpha-Beta", "alpha": 0},
     ]:
         with pytest.raises(ValueError):
-            coast_track(measurements, truth["timestamp"], **kwargs)
+            coast_track(measurements, timestamps, **kwargs)
     for start, end in [(0, 40), (60, 40), (40, 120), (np.nan, 40), (40, 40)]:
         with pytest.raises(ValueError, match="interval"):
             generate_missed_detections(missing_start=start, missing_end=end)
@@ -174,7 +180,9 @@ def test_invalid_schedule_parameters_and_intervals():
 
 def test_plot_and_timeline_reveal_coasting_and_reacquisition_without_future_markers():
     measurements, truth = scenario()
-    result = coast_track(measurements, truth["timestamp"], truth=truth)
+    timestamps = truth["timestamp"]
+    assert isinstance(timestamps, pd.Series)
+    result = coast_track(measurements, timestamps, truth=truth)
     timeline = Timeline.from_tracks(truth)
     assert timeline.step(39, 1) == 40
     for time, reacquired in [(39, 0), (50, 0), (60, 1)]:

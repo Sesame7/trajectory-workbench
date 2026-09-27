@@ -58,11 +58,9 @@ def smooth_moving_average(track: pd.DataFrame, window_size: int = 5) -> Algorith
     is identity. Empty tracks are rejected. Optional fields are not propagated.
     """
     _validate_window(track, window_size)
-    xy = (
-        track[["x", "y"]]
-        .rolling(window_size, center=True, min_periods=1)
-        .mean()
-        .to_numpy(copy=True)
+    xy = np.asarray(
+        track[["x", "y"]].rolling(window_size, center=True, min_periods=1).mean(),
+        copy=True,
     )
     result = _result(track, xy, "Moving Average", window_size)
     result.metadata["edges"] = "Centered windows use only available samples at boundaries."

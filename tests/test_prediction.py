@@ -79,8 +79,10 @@ def test_between_samples_uses_only_latest_state_and_advances_to_exact_reference(
 def test_prediction_is_independent_of_future_measurements(estimator, dated):
     track = generate_track("Piecewise maneuver", noise_std=3)
     if dated:
+        timestamps = track["timestamp"]
+        assert isinstance(timestamps, pd.Series)
         track["timestamp"] = pd.Timestamp("2026-01-01", tz="UTC") + pd.to_timedelta(
-            track["timestamp"], unit="s"
+            timestamps, unit="s"
         )
     reference = track["timestamp"].iloc[100]
     altered = track.copy(deep=True)

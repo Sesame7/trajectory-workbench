@@ -55,9 +55,11 @@ def coast_track(
         schedule["timestamp"]
     ) != pd.api.types.is_datetime64_any_dtype(measurements["timestamp"]):
         raise ValueError("Measurement and expected timestamps must use the same time type.")
+    measurement_times = measurements["timestamp"]
+    assert isinstance(measurement_times, pd.Series)
     if (
         schedule["timestamp"].iloc[0] != measurements["timestamp"].iloc[0]
-        or not measurements["timestamp"].isin(schedule["timestamp"]).all()
+        or not measurement_times.isin(schedule["timestamp"]).all()
     ):
         raise ValueError("Timeline must start with an observation and include every measurement.")
     # Drop truth before estimation: it cannot influence updates or gap state generation.
@@ -90,7 +92,7 @@ def coast_track(
 
     def predicted(index: int) -> pd.DataFrame:
         stamp = schedule["timestamp"].iloc[index]
-        reference = pd.Timestamp(stamp) if isinstance(stamp, pd.Timestamp) else float(stamp)
+        reference = stamp if isinstance(stamp, pd.Timestamp) else float(stamp)
         available = states.iloc[[int(observation_indices[last_observation])]]
         projected = predict_state(available, estimator=estimator, reference_time=reference).tracks
         assert projected is not None

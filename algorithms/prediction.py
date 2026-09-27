@@ -33,14 +33,18 @@ def predict_state(
         raise ValueError("Prediction requires at least one estimated state.")
     dated = pd.api.types.is_datetime64_any_dtype(states["timestamp"])
     if reference_time is None:
-        reference_time = (
-            pd.Timestamp(states["timestamp"].iloc[-1])
-            if dated
-            else float(states["timestamp"].iloc[-1])
-        )
+        if dated:
+            last_time = pd.Timestamp(states["timestamp"].iloc[-1])
+            if not isinstance(last_time, pd.Timestamp):
+                raise ValueError(
+                    "Prediction reference and state timestamps must use the same time type."
+                )
+            reference_time = last_time
+        else:
+            reference_time = float(states["timestamp"].iloc[-1])
     if dated != isinstance(reference_time, pd.Timestamp):
         raise ValueError("Prediction reference and state timestamps must use the same time type.")
-    if pd.isna(reference_time) or (
+    if bool(pd.isna(reference_time)) or (
         not isinstance(reference_time, pd.Timestamp) and not isfinite(reference_time)
     ):
         raise ValueError("Prediction reference time must be finite.")

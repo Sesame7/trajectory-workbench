@@ -41,13 +41,16 @@ def load_csv_trajectory(content: bytes) -> pd.DataFrame:
     if track["track_id"].str.strip().eq("").any():
         raise ValueError("Every CSV row must have a non-empty track_id.")
     for column in ("x", "y"):
-        values = pd.to_numeric(track[column], errors="coerce").astype(float)
+        values = pd.to_numeric(track[column], errors="coerce")
+        assert isinstance(values, pd.Series)  # Unique CSV columns retain their row index.
+        values = values.astype(float)
         if not np.isfinite(values.to_numpy()).all():
             raise ValueError(f"Column '{column}' must contain finite numeric coordinates (metres).")
         track[column] = values
 
     stamps = track["timestamp"].str.strip()
     numeric = pd.to_numeric(stamps, errors="coerce")
+    assert isinstance(numeric, pd.Series)
     if numeric.notna().all():
         if not np.isfinite(numeric.to_numpy(dtype=float)).all():
             raise ValueError("Numeric timestamps must be finite seconds.")

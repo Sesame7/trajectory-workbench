@@ -38,6 +38,8 @@ def trajectory_statistics(track: pd.DataFrame) -> TrajectoryStatistics:
         stamps = track["timestamp"]
         if pd.api.types.is_datetime64_any_dtype(stamps):
             start, end = pd.Timestamp(stamps.iloc[0]), pd.Timestamp(stamps.iloc[-1])
+            # validate_track has already rejected missing/non-finite timestamps.
+            assert isinstance(start, pd.Timestamp) and isinstance(end, pd.Timestamp)
         else:
             start, end = float(stamps.iloc[0]), float(stamps.iloc[-1])
     xy = track[["x", "y"]].to_numpy(float)

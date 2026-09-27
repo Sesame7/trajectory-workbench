@@ -34,7 +34,9 @@ def euclidean_gate(
     for frame, identity in ((predicted, "track_id"), (measurements, "measurement_id")):
         if not {identity, "timestamp", "x", "y"}.issubset(frame.columns):
             raise ValueError(f"Missing scan columns for {identity}.")
-        if frame[identity].isna().any() or frame[identity].duplicated().any():
+        ids = frame[identity]
+        assert isinstance(ids, pd.Series)
+        if ids.isna().any() or ids.duplicated().any():
             raise ValueError(f"Scan {identity} values must be unique and non-null.")
         # Validate timestamp type/finite coordinates without treating a scan as a trajectory.
         for _, row in frame.iterrows():
@@ -96,9 +98,13 @@ def predict_gate_timeline(
     validate_track(schedule)
     if schedule.empty or initial_states.empty:
         raise ValueError("Provide a non-empty scan timeline and initial track states.")
-    if initial_states["track_id"].isna().any() or initial_states["track_id"].duplicated().any():
+    initial_ids = initial_states["track_id"]
+    assert isinstance(initial_ids, pd.Series)
+    if initial_ids.isna().any() or initial_ids.duplicated().any():
         raise ValueError("Provide one initial state per non-null track ID.")
-    if not measurements["timestamp"].isin(timestamps).all():
+    measurement_times = measurements["timestamp"]
+    assert isinstance(measurement_times, pd.Series)
+    if not measurement_times.isin(timestamps).all():
         raise ValueError("Measurements must belong to the supplied scan timeline.")
     if measurements["measurement_id"].duplicated().any():
         raise ValueError("Observation IDs must be unique across scans.")
@@ -139,4 +145,4 @@ def scan_timestamp(result: AlgorithmResult, current_time: Timestamp | None) -> T
     if available.empty:
         raise ValueError("No scan available at this time.")
     value = available.iloc[-1]
-    return pd.Timestamp(value) if isinstance(value, pd.Timestamp) else float(value)
+    return value if isinstance(value, pd.Timestamp) else float(value)

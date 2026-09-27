@@ -91,8 +91,10 @@ def test_comparison_identical_inputs_parameter_forwarding_and_timing(monkeypatch
 def test_comparison_matches_individual_states_and_full_trajectory_metrics(datetime, truth):
     track = generate_track("Piecewise maneuver", points=101, noise_std=3)
     if datetime:
+        timestamps = track["timestamp"]
+        assert isinstance(timestamps, pd.Series)
         track["timestamp"] = pd.Timestamp("2026-01-01", tz="UTC") + pd.to_timedelta(
-            track["timestamp"], unit="s"
+            timestamps, unit="s"
         )
     if not truth:
         track = track.drop(columns=TRUTH)

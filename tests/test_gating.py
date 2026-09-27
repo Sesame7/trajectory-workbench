@@ -34,7 +34,7 @@ def test_simulation_separation_truth_and_determinism():
         "vy_true",
     ]
     assert len(first.truth) == 3 * 121
-    assert first.truth.groupby("timestamp").size().eq(3).all()
+    assert first.truth.groupby("timestamp").size().eq(3).to_numpy().all()
     assert list(first.measurements.columns) == ["timestamp", "measurement_id", "x", "y"]
     assert first.measurements.measurement_id.is_unique
     assert first.measurements.measurement_id.str.fullmatch(r"obs-\d{6}").all()
