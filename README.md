@@ -2,7 +2,7 @@
 
 A local Streamlit workbench for inspecting and experimenting with timestamped 2D
 trajectories. **Version 0.2.0 completes Phases 1 and 2**, retaining the original
-algorithm demonstrations. Phase 3A adds a synthetic multi-target gating demonstration.
+algorithm demonstrations. Phases 3A and 3B-1 add synthetic multi-target gating and association.
 It uses Cartesian XY coordinates in metres, with single-track analysis and polygon
 coverage planning alongside the new scan-based workflow.
 
@@ -18,7 +18,7 @@ coverage planning alongside the new scan-based workflow.
 - Constant-velocity, constant-acceleration and piecewise-maneuver scenarios.
 - Causal short-term prediction from the final state or current playback time.
 - Missed-detection coasting and reacquisition with a configurable synthetic gap.
-- Three-target measurement simulation and fixed-radius Euclidean gating, without association.
+- Three-target simulation, Euclidean gating, and greedy/global one-to-one association.
 - Figure-eight detection and lawn-mower coverage of polygons, including holes.
 
 The UI keeps one shell: **Controls → Data / Analysis / Parameters**, the main plot,
@@ -226,7 +226,7 @@ The reusable helper accepts numeric/datetime schedules containing all observatio
 and starting with a measurement; trailing gaps and single observations are supported.
 The UI demonstrates one synthetic gap and does not infer missing updates from CSV.
 
-### Multi-target simulation and gating (Phase 3A)
+### Multi-target simulation, gating and association (Phases 3A / 3B-1)
 
 **Three-target crossing → Multi-target tracking → Euclidean gating** simulates
 60 seconds at 2 Hz. Two constant-velocity targets cross at 30 s; a third stays
@@ -241,23 +241,44 @@ truth IDs and clutter labels; gating rejects these extra measurement columns.
 
 Three explicitly supplied initial states represent pre-existing tracks, with small
 offsets from the scenario's true initial states. Existing causal CV prediction
-propagates these priors; **no measurement updates, initiation or association occur**.
+propagates these priors; **association decisions do not update the states**. No track
+initiation or lifecycle is implemented.
 Every track/measurement pair at distance **<= gate radius** is retained. Multiple
-candidates, shared candidates, empty gates and ungated measurements remain unresolved.
+candidates, shared candidates, empty gates and ungated measurements remain visible
+in the original **Euclidean gating** mode.
+
+Two additional Algorithm choices resolve candidates independently per scan:
+
+- **Greedy Nearest Neighbor:** take the shortest feasible pair whose track and
+  measurement are both unused. Distance ties use track ID, then measurement ID.
+- **Hungarian / Global Nearest Neighbor:** SciPy assignment maximizes feasible match
+  count, then minimizes total XY distance. Gate-invalid pairs have infinite cost;
+  dummy choices allow unmatched tracks. Sorted IDs make equal-cost cases repeatable.
+
+Both use only the predicted states, anonymous observations and gated distances.
+Each track/measurement occurs in at most one match. Matches with distances and
+unmatched rows appear in Events/Data. Solid association lines, open squares for
+unmatched tracks and open diamonds for unmatched measurements show the current scan
+only. Neither method is ranked or declared best; ambiguity and clutter can cause
+incorrect assignments even when the distance objective is optimal.
 
 Playback holds the latest completed scan: measurements, predicted states and gates
 are current-scan only; truth/prediction trails show history. Static mode shows the
 final scan. Candidate rings and clutter crosses distinguish the synthetic evaluation
 view; clutter receives exactly the same gating treatment as other measurements.
 Metrics, Events and Data follow the displayed scan. Diagnostics holds evaluator-only
-labels. Runtime is gating time per scan; Diagnostics also reports full-run time.
-This is a gating demonstration, not a complete multi-target tracker. CSV remains
-single-track; no assignment, lifecycle, covariance gating or truth-based updates.
+labels. Association metrics show matched/unmatched counts and evaluator-only correct,
+incorrect and clutter assignments. **Incorrect includes clutter assignments**; clutter
+is also reported as a subset. Scoring uses an explicit initial-track-to-target mapping
+only after association, never an identity inferred from observation IDs. No scoring
+data feeds back into decisions. Runtime measures the selected gating/association
+operation per scan, excluding evaluation; Diagnostics also reports full-run time.
+CSV remains single-track; no track lifecycle, covariance gating or truth-based updates.
 
 ## Scope and limitations
 
-- Local Cartesian analysis and synthetic multi-target gating; no geographic projection, live ingestion,
-  multi-target association, gating, track confirmation/deletion or IMM/EKF/UKF.
+- Local Cartesian analysis and synthetic multi-target gating/association; no geographic
+  projection, live ingestion, track confirmation/deletion or IMM/EKF/UKF.
 - No automatic tuning, uncertainty ellipses or forecast uncertainty bands. Fixed
   motion models can lag maneuvers; initialization and model mismatch affect errors.
 - Figure-eight detection is a heuristic for one closed two-lobe cycle, not a general
@@ -278,7 +299,7 @@ pyproject.toml               Version, dependencies, packaging and quality config
 core/                       Track validation, results, statistics and playback clock
 data/                       Synthetic generators and CSV parsing/validation
 algorithms/                 Independent numerical/geometric functions
-  estimation.py, filtering.py, prediction.py, coasting.py, gating.py
+  estimation.py, filtering.py, prediction.py, coasting.py, gating.py, association.py
   simplification.py, resampling.py, smoothing.py, outliers.py
   patterns.py, coverage.py
 visualization/              Equal-scale trajectory and current-scan gating plots
@@ -318,5 +339,6 @@ and stub set when comparing results.
 
 Tests cover deterministic algorithms, invalid/short inputs, CSV validation,
 numeric/datetime playback and processing, analytical truth, identical-input
-comparison, causal prediction/coasting, reacquisition, scan simulation/gating and Streamlit integration.
+comparison, causal prediction/coasting, reacquisition, simulation/gating/association,
+separate truth evaluation and Streamlit integration.
 Browser checks separately exercise plotting, playback and file uploads.

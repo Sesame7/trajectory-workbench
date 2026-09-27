@@ -97,6 +97,47 @@ def gating_figure(
             hovertemplate="%{text}<br>Candidate for %{customdata} track(s)<extra></extra>",
         )
     )
+    if "association_pairs" in result.metadata:
+        all_matches = result.metadata["association_pairs"]
+        matches = all_matches.loc[all_matches.timestamp == stamp]
+        linked = matches.merge(current[["track_id", "x", "y"]], on="track_id").merge(
+            scan[["measurement_id", "x", "y"]],
+            on="measurement_id",
+            suffixes=("_track", "_measurement"),
+        )
+        x_coordinates, y_coordinates, descriptions = [], [], []
+        for _, row in linked.iterrows():
+            x_coordinates.extend([row.x_track, row.x_measurement, None])
+            y_coordinates.extend([row.y_track, row.y_measurement, None])
+            text = f"{row.track_id} → {row.measurement_id}<br>Distance: {row.distance_m:.2f} m"
+            descriptions.extend([text, text, None])
+        figure.add_trace(
+            go.Scatter(
+                x=x_coordinates,
+                y=y_coordinates,
+                mode="lines",
+                name="Associations",
+                line={"color": "#3B8074", "width": 3},
+                text=descriptions,
+                hovertemplate="%{text}<extra></extra>",
+            )
+        )
+        for frame, identity, name, symbol in (
+            (current, "track_id", "Unmatched tracks", "square-open"),
+            (scan, "measurement_id", "Unmatched measurements", "diamond-open"),
+        ):
+            unmatched = frame.loc[~frame[identity].isin(matches[identity])]
+            figure.add_trace(
+                go.Scatter(
+                    x=unmatched.x,
+                    y=unmatched.y,
+                    mode="markers",
+                    name=name,
+                    marker={"color": "#786092", "symbol": symbol, "size": 20, "line": {"width": 2}},
+                    text=unmatched[identity],
+                    hovertemplate="%{text}<extra>%{fullData.name}</extra>",
+                )
+            )
     # Fixed scenario bounds include clutter support and every gate at every scan.
     figure.update_xaxes(
         range=[

@@ -18,6 +18,16 @@ class MultiTargetScenario:
     timestamps: pd.Series
 
 
+def demo_track_truth() -> pd.DataFrame:
+    """Evaluator-only identity of the three supplied priors; not tracking input."""
+    return pd.DataFrame(
+        {
+            "track_id": ["track-1", "track-2", "track-3"],
+            "target_id": ["target-1", "target-2", "target-3"],
+        }
+    )
+
+
 def generate_multi_target(
     *,
     noise_std: float = 2.0,

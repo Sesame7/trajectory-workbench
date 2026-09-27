@@ -6,6 +6,7 @@ from time import perf_counter
 import pandas as pd
 import streamlit as st
 
+from algorithms.association import ASSOCIATION_METHODS, associate_timeline
 from algorithms.coasting import coast_track
 from algorithms.coverage import plan_lawn_mower_coverage
 from algorithms.estimation import (
@@ -225,18 +226,22 @@ def main() -> None:
             "Algorithm",
             ["Moving Average", "Savitzky–Golay"]
             if function == "Smoothing"
+            else ["Euclidean gating", *ASSOCIATION_METHODS]
+            if function == "Multi-target tracking"
             else list(ESTIMATORS)
             if function == "State estimation"
             else [ALGORITHMS[function]],
             index=2 if function == "State estimation" and dataset == "Constant acceleration" else 0,
-            disabled=compare or function not in {"Smoothing", "State estimation"},
+            disabled=compare
+            or function not in {"Smoothing", "State estimation", "Multi-target tracking"},
         )
         st.subheader("Parameters")
         params = {}
         if function == "Multi-target tracking":
             params["radius"] = st.number_input("Gate radius (m)", 0.1, 50.0, 8.0, 0.5)
             st.caption(
-                "Supplied initial states; CV prediction only. Candidates never update tracks. "
+                "Supplied initial states; CV prediction only. "
+                "Association decisions do not update states. "
                 "Truth/clutter labels are shown only for synthetic evaluation."
             )
         elif function == "Simplification":
@@ -399,6 +404,8 @@ def main() -> None:
                     multi_target.measurements,
                     **params,
                 )
+                if algorithm in ASSOCIATION_METHODS:
+                    result = associate_timeline(result, multi_target.measurements, method=algorithm)
             elif compare:
                 assert track is not None
                 st.session_state["comparison_results"] = compare_estimators(track, **params)
