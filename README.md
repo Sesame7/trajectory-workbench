@@ -1,12 +1,10 @@
 # Trajectory Workbench
 
 A local Streamlit workbench for inspecting and experimenting with timestamped 2D
-trajectories. **Version 0.2.0 completes Phases 1 and 2**, retaining the original
-algorithm demonstrations. Phase 3 now adds synthetic multi-target simulation, gating,
-association, lifecycle demonstrations and a complete Kalman CV tracker workflow.
-Final Phase 3 release verification and versioning remain separate.
-It uses Cartesian XY coordinates in metres, with single-track analysis and polygon
-coverage planning alongside the new scan-based workflow.
+trajectories. **Version 0.3.0 covers Phases 1–3:** single-target data processing and
+preprocessing; state estimation, prediction and coasting; and complete multi-target
+tracking from anonymous measurements. Original algorithm demonstrations and polygon
+coverage planning remain available. Coordinates are Cartesian XY in metres.
 
 ## Capabilities
 
@@ -232,138 +230,106 @@ The reusable helper accepts numeric/datetime schedules containing all observatio
 and starting with a measurement; trailing gaps and single observations are supported.
 The UI demonstrates one synthetic gap and does not infer missing updates from CSV.
 
-### Multi-target simulation, gating and association (Phases 3A / 3B-1)
+### Multi-target simulation and demonstration modes
 
-**Three-target crossing → Multi-target tracking → Euclidean gating** simulates
-60 seconds at 2 Hz. Two constant-velocity targets cross at 30 s; a third stays
-isolated. Configure measurement noise, detection probability, mean Poisson clutter
-per scan, seed and gate radius. Detections are Bernoulli trials; clutter is uniform
-within the fixed scenario window. The same seed and settings reproduce all scans.
+**Three-target crossing → Multi-target tracking** simulates 60 seconds at 2 Hz.
+Two CV targets cross at 30 s; a third stays isolated. Controls set measurement noise,
+detection probability, mean Poisson clutter per scan, seed and gate radius. The same
+seed and settings reproduce every scan. Detections are Bernoulli trials and clutter
+is uniform in a fixed XY window.
 
-Truth contains target IDs and analytical position/velocity. Tracker-visible rows
-contain only `timestamp,measurement_id,x,y`. Observation IDs are assigned after each
-scan is shuffled and contain no target identity. A separate evaluator table retains
-truth IDs and clutter labels; gating rejects these extra measurement columns.
+Anonymous measurements contain only `timestamp,measurement_id,x,y`. Observation IDs
+are assigned after shuffling each scan and contain no target identity. Synthetic
+truth identity and clutter labels are **evaluation-only and unavailable to tracker
+decisions**. Truth has analytical position/velocity and lives in separate tables.
 
-Three explicitly supplied initial states represent pre-existing tracks, with small
-offsets from the scenario's true initial states. Existing causal CV prediction
-propagates these priors; **association decisions do not update the motion states**.
-Association modes also display lifecycle metadata, independently of those fixed priors.
-Every track/measurement pair at distance **<= gate radius** is retained. Multiple
-candidates, shared candidates, empty gates and ungated measurements remain visible
-in the original **Euclidean gating** mode.
+The following teaching modes use three supplied prior states without measurement
+updates; they remain separate from the complete tracker:
 
-Two additional Algorithm choices resolve candidates independently per scan:
+- **Euclidean gating:** retain every pair with XY distance **<= gate radius**.
+  Multiple/shared candidates, empty gates and ungated measurements remain visible.
+- **Greedy Nearest Neighbor:** select the shortest feasible pair while both IDs are
+  unused. Distance ties use track ID, then measurement ID.
+- **Hungarian / Global Nearest Neighbor:** maximize feasible match count, then minimize
+  total distance. Gate-invalid edges are infeasible; dummy choices allow unmatched
+  tracks. Sorted IDs make equal-cost cases repeatable.
 
-- **Greedy Nearest Neighbor:** take the shortest feasible pair whose track and
-  measurement are both unused. Distance ties use track ID, then measurement ID.
-- **Hungarian / Global Nearest Neighbor:** SciPy assignment maximizes feasible match
-  count, then minimizes total XY distance. Gate-invalid pairs have infinite cost;
-  dummy choices allow unmatched tracks. Sorted IDs make equal-cost cases repeatable.
+Both association methods enforce one-to-one matches without ranking either method.
+Plots show current-scan gates, measurements and association lines with historical
+trails. Metrics and tables follow the selected scan; static mode shows the final scan.
+Correct/incorrect/clutter counts use an explicit prior-to-target mapping only after
+association. Incorrect includes clutter assignments. Scan runtime excludes evaluation;
+Diagnostics also reports full-run time.
 
-Both use only the predicted states, anonymous observations and gated distances.
-Each track/measurement occurs in at most one match. Matches with distances and
-unmatched rows appear in Events/Data. Solid association lines, open squares for
-unmatched tracks and open diamonds for unmatched measurements show the current scan
-only. Neither method is ranked or declared best; ambiguity and clutter can cause
-incorrect assignments even when the distance objective is optimal.
+Association demos replay lifecycle metadata independently of the fixed priors. A
+prior's first assignment creates a Tentative record; later hits/misses drive it.
+Deleted records cannot revive. Unmatched observations do not initiate tracks in these
+teaching modes, and the plot continues to show the fixed priors regardless of lifecycle.
 
-Playback holds the latest completed scan: measurements, predicted states and gates
-are current-scan only; truth/prediction trails show history. Static mode shows the
-final scan. Candidate rings and clutter crosses distinguish the synthetic evaluation
-view; clutter receives exactly the same gating treatment as other measurements.
-Metrics, Events and Data follow the displayed scan. Diagnostics holds evaluator-only
-labels. Association metrics show matched/unmatched counts and evaluator-only correct,
-incorrect and clutter assignments. **Incorrect includes clutter assignments**; clutter
-is also reported as a subset. Scoring uses an explicit initial-track-to-target mapping
-only after association, never an identity inferred from observation IDs. No scoring
-data feeds back into decisions. Runtime measures the selected gating/association
-operation per scan, excluding evaluation; Diagnostics also reports full-run time.
-CSV remains single-track. This demo is separate from the tracker core below; it has
-no covariance gating or truth-based updates.
+### Complete multi-target tracking
 
-### Track lifecycle (Phases 3C-1 / 3C-2)
+Select **Complete tracker — Greedy** or **Complete tracker — Hungarian** under
+Multi-target tracking. Both start with no supplied tracks and use this pipeline:
 
-`algorithms/lifecycle.py` provides a metadata state machine, separate from motion
-estimation. `LifecycleManager.update(matches, unmatched_measurement_ids)`
-consumes existing decisions once per scan, including empty scans. Birth counts as hit
-one; three consecutive hits confirm a track. A tentative miss deletes immediately.
-Confirmed tracks coast on the first miss, reacquire on a match (resetting misses), and
-delete on the fifth consecutive miss. Constructor thresholds are internally configurable.
-IDs have increasing numeric suffixes and are never reused within a manager/run.
-Immutable records and ordered, scan-indexed events retain deleted history; deleted
-tracks cannot be updated or revived. Lifecycle uses no truth/clutter labels.
+**Anonymous measurements → track initiation → Kalman CV prediction → Euclidean gating
+→ Greedy/Hungarian association → measurement update or coasting → lifecycle management
+→ persistent tracks.**
 
-In either association mode, a supplied prior's first assignment creates one tentative
-lifecycle record; later assignments drive hits and missing assignments drive misses.
-The compact status table lists active records and their prior IDs; counts include
-deleted records so far. Events shows lifecycle transitions through the selected scan,
-with deleted records retained in Diagnostics. Replay starts fresh for each selected
-scan, so seeking never mutates a persistent lifecycle manager or exposes future events.
-After deletion, later assignments to that prior cannot revive or replace its record.
-The original plot still shows all fixed priors and Phase 3B decisions, independently
-of lifecycle status. Unmatched observations do not create motion tracks or lifecycle
-records in this adapter. Full initiation and Kalman/lifecycle feedback live in the
-complete tracker below, without changing this demonstration.
+On the first scan, each measurement creates a Tentative track. On later scans,
+existing active tracks predict, gate, associate and update/coast before unmatched
+observations initiate new tracks. Births enter gating on the next scan. Initial
+position is the observation and velocity is zero; no synthetic measurements are
+inserted during misses.
 
-### Complete multi-target tracking (Phases 3D-1 / 3D-2)
+The shared lifecycle rules are:
 
-Choose **Three-target crossing → Multi-target tracking → Complete tracker — Greedy**
-or **Complete tracker — Hungarian**. Both begin with no supplied tracks, reuse the
-simulation and gate-radius controls, and run the same core with the selected
-association method. The original gating, association and lifecycle demo modes remain
-available alongside them.
+- Birth counts as hit one; three consecutive hits confirm a track.
+- A Tentative miss deletes immediately. A Confirmed miss enters Coasting.
+- Reacquisition returns to Confirmed and resets misses. The fifth consecutive miss
+  deletes the track. Deleted IDs are never reused or included in later decisions.
 
-`algorithms.tracking.track_measurements(measurements, timestamps)` starts with no
-tracks. Supply only `timestamp,measurement_id,x,y` and an explicit increasing scan
-schedule, including empty scans. Numeric seconds and pandas datetimes are supported;
-observation IDs must be globally unique. Extra columns, including truth/clutter labels,
-are rejected. The core predicts active Kalman CV states, gates and associates, updates
-matched states, coasts unmatched states, and initializes unmatched observations.
-Births enter gating on the next scan; the existing lifecycle manager controls
-confirmation, reacquisition, deletion and IDs without reuse.
+`algorithms.tracking.track_measurements(measurements, timestamps)` also exposes the
+core as a Python API. Supply only the four anonymous measurement columns, globally
+unique observation IDs and an increasing scan timeline including empty scans.
+Numeric seconds and pandas datetimes are supported; extra truth/clutter columns are
+rejected. Defaults are Hungarian, an 8 m gate, 3 m measurement std, 0.2 m/s^1.5 process
+noise std and 10 m/s initial velocity std. The UI retains these internal noise defaults;
+the simulation's noise control changes observations, not filter tuning.
 
-Defaults are Hungarian association, an 8 m Euclidean gate, 3 m measurement std,
-0.2 m/s^1.5 process-noise std and a 10 m/s initial velocity std. Birth position is the
-measurement and velocity is zero. Shared CV helpers preserve the single-target filter.
-Results retain per-scan state/covariance snapshots, measurement IDs, update kind,
-lifecycle events, pre-update predictions, candidates and matches. `measurement_updated`
-includes initialization; `update_kind` distinguishes it from correction or prediction
-only. Deleted tracks retain their final row but never participate again. Results are
-deterministic and use no future measurements. The UI uses these internal noise defaults;
-the simulation's measurement-noise control changes observations, not filter tuning.
+Playback reads recorded states on the scan timeline. Seeking does not mutate or
+rerun a live tracker. Blue trails show estimated tracks; muted deleted trails are
+history only. Open circles, filled circles and orange diamonds identify Tentative,
+Confirmed and Coasting positions. Association lines connect current pre-update
+predictions to observations. Truth is explicitly labeled evaluation-only. Events
+retains lifecycle transitions through the selected scan; Data shows observations and
+unmatched observations that initiate tracks. Diagnostics retains state/covariance
+history and update kind (`initialized`, `updated`, `prediction_only`).
 
-Playback reads recorded states on the shared scan timeline, including empty scans.
-Seeking never mutates or reruns a live tracker. Current anonymous observations,
-association lines from pre-update predictions, estimated positions and lifecycle
-symbols follow the selected scan. Persistent blue trails show active tracks; muted
-deleted trails are history only. Open circles, filled circles and orange diamonds
-identify Tentative, Confirmed and Coasting states. Truth is labeled evaluation-only.
-Static mode displays the final scan. Events retains ordered transitions through the
-selected scan; Data shows observations and unmatched observations that initiate tracks.
-Diagnostics includes state history, evaluation identities and scored updates.
+### Synthetic tracker evaluation
 
-Evaluation runs **after tracking**, never feeding labels or identities into decisions.
-Each track's evaluation identity is fixed to the hidden target label of its birth
-observation. Births themselves are not scored associations. A later match is correct
-only if its non-clutter label agrees with that birth identity. Clutter-born tracks
-have no target identity and cannot score correct matches. Incorrect includes clutter
-assignments, which are also reported separately. Identities never change to improve
-scores; neither association method is ranked.
+Evaluation runs after tracking. Each generated track's evaluation identity is fixed
+to its birth observation's hidden target label. Births are not scored associations.
+A later match is correct only if its non-clutter label agrees with that birth identity.
+Clutter-born tracks have no target identity and cannot score correct matches.
+Incorrect includes clutter assignments, which are also reported separately.
+Identities never change to improve scores; no labels feed back into tracking.
 
 Metrics report current active/Tentative/Confirmed/Coasting counts and current-scan
 correct/incorrect/clutter assignments, plus cumulative created/deleted counts.
 Confirmed-position RMSE (m) compares anchored Confirmed tracks with their birth
 target's truth at the exact scan time, or N/A when none can be scored. Multiple tracks
-may share a truth identity; clutter-born tracks are excluded from position error.
-This deliberately simple evaluation does not penalize duplicate/missing tracks via
-a global truth assignment. Runtime is the full tracker replay in ms, excluding
-evaluation. ID-switch and fragmentation metrics remain future evaluation work.
+may share an identity; clutter-born tracks are excluded from position error. This
+simple evaluation does not penalize duplicate/missing tracks through global truth
+matching. Runtime is the full tracker replay in ms, excluding evaluation.
+ID-switch and fragmentation metrics are not implemented.
 
 ## Scope and limitations
 
-- Local Cartesian analysis and synthetic multi-target tracking; no geographic
-  projection, live ingestion, multi-target CSV import or IMM/EKF/UKF.
+- Multi-target workflows use synthetic data only; no multi-target CSV import,
+  geographic projection or live ingestion.
+- The complete tracker uses Kalman CV, fixed-radius Euclidean gates (not
+  covariance-aware/Mahalanobis gates), consecutive-hit confirmation and
+  consecutive-miss deletion. No M-of-N confirmation, IMM, JPDA/MHT or EKF/UKF.
 - No automatic tuning, uncertainty ellipses or forecast uncertainty bands. Fixed
   motion models can lag maneuvers; initialization and model mismatch affect errors.
 - Figure-eight detection is a heuristic for one closed two-lobe cycle, not a general
@@ -417,13 +383,14 @@ From the project root, after installing `.[dev]`:
 
 Pyright is separate from the `dev` extra; install it if needed with
 `.\.venv\Scripts\python.exe -m pip install pyright`. Explicit source/test targets
-exclude preview artifacts. No shared Pyright configuration is checked in. Validated
-checks use Pyright with Pylance's bundled third-party stubs; standalone Pyright can
+exclude preview artifacts. No shared Pyright configuration is checked in. Some
+earlier validation used Pylance's bundled third-party stubs; standalone Pyright can
 report different library diagnostics without those stubs. Match the interpreter
 and stub set when comparing results.
 
 Tests cover deterministic algorithms, invalid/short inputs, CSV validation,
 numeric/datetime playback and processing, analytical truth, identical-input
 comparison, causal prediction/coasting, reacquisition, simulation/gating/association,
-separate truth evaluation and Streamlit integration.
+lifecycle, complete tracking, deterministic seeking, separate truth evaluation and
+Streamlit integration.
 Browser checks separately exercise plotting, playback and file uploads.

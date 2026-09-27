@@ -32,6 +32,8 @@ def euclidean_gate(
     if set(measurements.columns) != set(MEASUREMENT_COLUMNS):
         raise ValueError("Gating measurements require only timestamp, measurement_id, x, y.")
     for frame, identity in ((predicted, "track_id"), (measurements, "measurement_id")):
+        if not frame.columns.is_unique:
+            raise ValueError("Gating scan columns must be unique.")
         if not {identity, "timestamp", "x", "y"}.issubset(frame.columns):
             raise ValueError(f"Missing scan columns for {identity}.")
         ids = frame[identity]

@@ -2,12 +2,14 @@
 
 ## Current scope
 
-README.md documents version 0.2.0, with Phases 1 and 2 complete: playback, CSV
-import, preprocessing, state estimation/comparison, prediction, and single-track
-coasting/reacquisition, alongside the original demonstrations. Preserve these
-capabilities and apply the engineering rules below to subsequent work. V0.1 scope
-and completion criteria below describe the original milestone, not current feature
-limits. Historical future-work lists do not authorize additional features.
+README.md documents version 0.3.0, covering Phases 1–3: playback, CSV import,
+preprocessing, state estimation/comparison, prediction, single-track coasting,
+and complete multi-target Kalman CV tracking from anonymous measurements.
+Preserve these capabilities and the original demonstrations. Synthetic truth
+identity and clutter labels are evaluation-only, never tracker decision inputs.
+Apply the engineering rules below to subsequent work. V0.1 scope and completion
+criteria describe the original milestone, not current feature limits. Historical
+future-work lists do not authorize additional features.
 
 ## 1. Primary objective
 
@@ -122,6 +124,10 @@ Optional fields may include:
 - metadata
 
 Use Cartesian XY coordinates internally for V0.1.
+
+Multi-target tracker input uses `timestamp,measurement_id,x,y` and a shared scan
+timeline, including empty scans. The tracker creates its own track IDs; observation
+IDs do not carry target identity. Truth and clutter metadata stay in separate tables.
 
 Use Shapely geometry for polygonal areas and geometric planning operations.
 

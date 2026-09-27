@@ -138,6 +138,20 @@ def test_invalid_scan(change):
         euclidean_gate(scenario.initial_states, scan, radius=8)
 
 
+@pytest.mark.parametrize("side", ["predicted", "measurements"])
+@pytest.mark.parametrize("column", ["x", "timestamp"])
+def test_duplicate_scan_columns_are_rejected(side, column):
+    scenario = generate_multi_target()
+    predicted = scenario.initial_states
+    measurements = scenario.measurements.loc[scenario.measurements.timestamp == 0]
+    if side == "predicted":
+        predicted = pd.concat([predicted, predicted[[column]]], axis=1)
+    else:
+        measurements = pd.concat([measurements, measurements[[column]]], axis=1)
+    with pytest.raises(ValueError, match="columns must be unique"):
+        euclidean_gate(predicted, measurements, radius=8)
+
+
 def test_empty_scans_preserve_predicted_tracks_and_null_prior_is_rejected():
     scenario = generate_multi_target(detection_probability=0, clutter_rate=0)
     result = predict_gate_timeline(
