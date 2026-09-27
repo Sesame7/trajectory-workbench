@@ -242,7 +242,7 @@ truth IDs and clutter labels; gating rejects these extra measurement columns.
 Three explicitly supplied initial states represent pre-existing tracks, with small
 offsets from the scenario's true initial states. Existing causal CV prediction
 propagates these priors; **association decisions do not update the states**. No track
-initiation or lifecycle is implemented.
+initiation or lifecycle is integrated into this demo.
 Every track/measurement pair at distance **<= gate radius** is retained. Multiple
 candidates, shared candidates, empty gates and ungated measurements remain visible
 in the original **Euclidean gating** mode.
@@ -273,12 +273,25 @@ is also reported as a subset. Scoring uses an explicit initial-track-to-target m
 only after association, never an identity inferred from observation IDs. No scoring
 data feeds back into decisions. Runtime measures the selected gating/association
 operation per scan, excluding evaluation; Diagnostics also reports full-run time.
-CSV remains single-track; no track lifecycle, covariance gating or truth-based updates.
+CSV remains single-track; no integrated track lifecycle, covariance gating or truth-based updates.
+
+### Track lifecycle foundation (Phase 3C-1)
+
+`algorithms/lifecycle.py` provides a standalone metadata state machine, without UI or
+motion-estimator integration. `LifecycleManager.update(matches, unmatched_measurement_ids)`
+consumes existing decisions once per scan, including empty scans. Birth counts as hit
+one; three consecutive hits confirm a track. A tentative miss deletes immediately.
+Confirmed tracks coast on the first miss, reacquire on a match (resetting misses), and
+delete on the fifth consecutive miss. Constructor thresholds are internally configurable.
+IDs have increasing numeric suffixes and are never reused within a manager/run.
+Immutable records and ordered, scan-indexed events retain deleted history; deleted
+tracks cannot be updated or revived. Lifecycle uses no truth/clutter labels. Connecting
+these records/events to the demo and later full tracking remains separate work.
 
 ## Scope and limitations
 
 - Local Cartesian analysis and synthetic multi-target gating/association; no geographic
-  projection, live ingestion, track confirmation/deletion or IMM/EKF/UKF.
+  projection, live ingestion, integrated track confirmation/deletion or IMM/EKF/UKF.
 - No automatic tuning, uncertainty ellipses or forecast uncertainty bands. Fixed
   motion models can lag maneuvers; initialization and model mismatch affect errors.
 - Figure-eight detection is a heuristic for one closed two-lobe cycle, not a general
@@ -301,7 +314,7 @@ data/                       Synthetic generators and CSV parsing/validation
 algorithms/                 Independent numerical/geometric functions
   estimation.py, filtering.py, prediction.py, coasting.py, gating.py, association.py
   simplification.py, resampling.py, smoothing.py, outliers.py
-  patterns.py, coverage.py
+  patterns.py, coverage.py, lifecycle.py
 visualization/              Equal-scale trajectory and current-scan gating plots
 ui/                         Playback interaction and statistics display
 tests/                      Deterministic algorithm, integration and Streamlit tests
