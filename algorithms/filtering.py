@@ -7,6 +7,46 @@ from core.result import AlgorithmResult
 from core.track import position_rmse, validate_track
 
 
+def initialize_cv(measurement: np.ndarray, measurement_std: float) -> tuple[np.ndarray, np.ndarray]:
+    """Initialize validated XY: measured position, zero velocity, 10 m/s velocity std."""
+    state = np.array([*measurement, 0.0, 0.0])
+    covariance = np.diag([measurement_std**2, measurement_std**2, 100.0, 100.0])
+    return state, covariance
+
+
+def predict_cv(
+    state: np.ndarray, covariance: np.ndarray, dt: float, acceleration_std: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Propagate validated [x,y,vx,vy] and covariance over dt seconds; do not mutate inputs."""
+    transition = np.eye(4)
+    transition[0, 2] = transition[1, 3] = dt
+    q = acceleration_std**2 * np.array(
+        [
+            [dt**3 / 3, 0, dt**2 / 2, 0],
+            [0, dt**3 / 3, 0, dt**2 / 2],
+            [dt**2 / 2, 0, dt, 0],
+            [0, dt**2 / 2, 0, dt],
+        ]
+    )
+    return transition @ state, transition @ covariance @ transition.T + q
+
+
+def update_cv(
+    state: np.ndarray, covariance: np.ndarray, measurement: np.ndarray, measurement_std: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Correct a predicted CV state with validated XY; retain the Joseph covariance update."""
+    h = np.eye(2, 4)
+    r = np.eye(2) * measurement_std**2
+    innovation = measurement - h @ state
+    innovation_covariance = h @ covariance @ h.T + r
+    gain = np.linalg.solve(innovation_covariance, h @ covariance).T
+    state = state + gain @ innovation
+    # Joseph form retains symmetry and positive semidefiniteness under round-off.
+    residual = np.eye(4) - gain @ h
+    covariance = residual @ covariance @ residual.T + gain @ r @ gain.T
+    return state, covariance
+
+
 def kalman_cv(
     track: pd.DataFrame, *, measurement_std: float = 3.0, acceleration_std: float = 0.2
 ) -> AlgorithmResult:
@@ -25,33 +65,13 @@ def kalman_cv(
     states = np.empty((len(track), 4))
     uncertainty = np.empty((len(track), 2))
     measurements = track[["x", "y"]].to_numpy(float)
-    h = np.eye(2, 4)
-    r = np.eye(2) * measurement_std**2
     if len(track):
-        state = np.array([*measurements[0], 0.0, 0.0])
-        covariance = np.diag([measurement_std**2, measurement_std**2, 100.0, 100.0])
+        state, covariance = initialize_cv(measurements[0], measurement_std)
         states[0] = state
         uncertainty[0] = np.sqrt(np.diag(covariance)[:2])
         for index, dt in enumerate(np.diff(seconds), start=1):
-            transition = np.eye(4)
-            transition[0, 2] = transition[1, 3] = dt
-            q = acceleration_std**2 * np.array(
-                [
-                    [dt**3 / 3, 0, dt**2 / 2, 0],
-                    [0, dt**3 / 3, 0, dt**2 / 2],
-                    [dt**2 / 2, 0, dt, 0],
-                    [0, dt**2 / 2, 0, dt],
-                ]
-            )
-            state = transition @ state
-            covariance = transition @ covariance @ transition.T + q
-            innovation = measurements[index] - h @ state
-            innovation_covariance = h @ covariance @ h.T + r
-            gain = np.linalg.solve(innovation_covariance, h @ covariance).T
-            state = state + gain @ innovation
-            # Joseph form retains symmetry and positive semidefiniteness under round-off.
-            residual = np.eye(4) - gain @ h
-            covariance = residual @ covariance @ residual.T + gain @ r @ gain.T
+            state, covariance = predict_cv(state, covariance, dt, acceleration_std)
+            state, covariance = update_cv(state, covariance, measurements[index], measurement_std)
             states[index] = state
             uncertainty[index] = np.sqrt(np.maximum(np.diag(covariance)[:2], 0))
     output[["x", "y", "vx", "vy"]] = states

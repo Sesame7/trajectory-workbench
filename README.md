@@ -273,7 +273,8 @@ is also reported as a subset. Scoring uses an explicit initial-track-to-target m
 only after association, never an identity inferred from observation IDs. No scoring
 data feeds back into decisions. Runtime measures the selected gating/association
 operation per scan, excluding evaluation; Diagnostics also reports full-run time.
-CSV remains single-track; no complete tracker, covariance gating or truth-based updates.
+CSV remains single-track. This demo is separate from the tracker core below; it has
+no covariance gating or truth-based updates.
 
 ### Track lifecycle (Phases 3C-1 / 3C-2)
 
@@ -296,12 +297,34 @@ scan, so seeking never mutates a persistent lifecycle manager or exposes future 
 After deletion, later assignments to that prior cannot revive or replace its record.
 The original plot still shows all fixed priors and Phase 3B decisions, independently
 of lifecycle status. Unmatched observations do not create motion tracks or lifecycle
-records in this adapter. Full initiation and Kalman/lifecycle feedback remain Phase 3D.
+records in this adapter. Full initiation and Kalman/lifecycle feedback live in the
+separate Phase 3D-1 core below, without changing this demonstration.
+
+### Multi-target tracker core (Phase 3D-1; Python API only)
+
+`algorithms.tracking.track_measurements(measurements, timestamps)` starts with no
+tracks. Supply only `timestamp,measurement_id,x,y` and an explicit increasing scan
+schedule, including empty scans. Numeric seconds and pandas datetimes are supported;
+observation IDs must be globally unique. Extra columns, including truth/clutter labels,
+are rejected. The core predicts active Kalman CV states, gates and associates, updates
+matched states, coasts unmatched states, and initializes unmatched observations.
+Births enter gating on the next scan; the existing lifecycle manager controls
+confirmation, reacquisition, deletion and IDs without reuse.
+
+Defaults are Hungarian association, an 8 m Euclidean gate, 3 m measurement std,
+0.2 m/s^1.5 process-noise std and a 10 m/s initial velocity std. Birth position is the
+measurement and velocity is zero. Shared CV helpers preserve the single-target filter.
+Results retain per-scan state/covariance snapshots, measurement IDs, update kind,
+lifecycle events, pre-update predictions, candidates and matches. `measurement_updated`
+includes initialization; `update_kind` distinguishes it from correction or prediction
+only. Deleted tracks retain their final row but never participate again. Results are
+deterministic and use no future measurements. Streamlit integration and truth-based
+tracking evaluation remain Phase 3D-2; existing demo workflows are unchanged.
 
 ## Scope and limitations
 
 - Local Cartesian analysis and synthetic multi-target gating/association; no geographic
-  projection, live ingestion, complete scan-to-scan tracking or IMM/EKF/UKF.
+  projection, live ingestion, a complete-tracker UI or IMM/EKF/UKF.
 - No automatic tuning, uncertainty ellipses or forecast uncertainty bands. Fixed
   motion models can lag maneuvers; initialization and model mismatch affect errors.
 - Figure-eight detection is a heuristic for one closed two-lobe cycle, not a general
@@ -324,7 +347,7 @@ data/                       Synthetic generators and CSV parsing/validation
 algorithms/                 Independent numerical/geometric functions
   estimation.py, filtering.py, prediction.py, coasting.py, gating.py, association.py
   simplification.py, resampling.py, smoothing.py, outliers.py
-  patterns.py, coverage.py, lifecycle.py, lifecycle_replay.py
+  patterns.py, coverage.py, lifecycle.py, lifecycle_replay.py, tracking.py
 visualization/              Equal-scale trajectory and current-scan gating plots
 ui/                         Playback interaction and statistics display
 tests/                      Deterministic algorithm, integration and Streamlit tests
