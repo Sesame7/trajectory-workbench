@@ -6,16 +6,21 @@ import plotly.graph_objects as go
 
 from core.result import AlgorithmResult
 from core.tracking_view import TrackerView
+from data.measurement_csv import MeasurementCSV
 from data.multi_target import MultiTargetScenario
 from visualization.trajectory_plot import BLUE, DARK, GRAY, ORANGE, trajectory_figure
 
 
 def tracking_figure(
-    scenario: MultiTargetScenario, result: AlgorithmResult, view: TrackerView
+    scenario: MultiTargetScenario | MeasurementCSV, result: AlgorithmResult, view: TrackerView
 ) -> go.Figure:
     """Current markers/links never persist across scans; deleted trails are muted history."""
     figure = trajectory_figure()
-    truth = scenario.truth.loc[scenario.truth["timestamp"] <= view.timestamp]
+    truth = (
+        scenario.truth.loc[scenario.truth["timestamp"] <= view.timestamp]
+        if isinstance(scenario, MultiTargetScenario)
+        else pd.DataFrame(columns=["target_id", "x_true", "y_true"])
+    )
     for index, (identity, group) in enumerate(truth.groupby("target_id", sort=False)):
         figure.add_trace(
             go.Scatter(
@@ -108,6 +113,18 @@ def tracking_figure(
     # Fixed full-run bounds avoid zoom jumps while seeking, even when no tracks survive.
     assert result.tracks is not None
     extent = pd.concat([scenario.measurements[["x", "y"]], result.tracks[["x", "y"]]])
+    if isinstance(scenario, MeasurementCSV):
+        # External coordinates need data bounds, not the synthetic scenario window.
+        ranges = {}
+        for axis in ("x", "y"):
+            values = np.asarray(extent[axis], dtype=float)
+            low, high = float(values.min()), float(values.max())
+            padding = max(1.0, (high - low) * 0.05)
+            ranges[axis] = [low - padding, high + padding]
+        figure.update_xaxes(range=ranges["x"], autorange=False)
+        figure.update_yaxes(range=ranges["y"], autorange=False)
+        figure.update_layout(uirevision="complete-tracker")
+        return figure
     figure.update_xaxes(
         range=[
             float(

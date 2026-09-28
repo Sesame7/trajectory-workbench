@@ -6,6 +6,7 @@ from algorithms.association import ASSOCIATION_METHODS
 from core.playback import format_timestamp
 from core.result import AlgorithmResult
 from core.tracking_view import TrackerView
+from data.measurement_csv import MeasurementCSV
 from data.multi_target import MultiTargetScenario
 from data.tracking_evaluation import evaluate_tracker
 
@@ -16,12 +17,24 @@ COMPLETE_TRACKER_MODES = {
 
 
 def tracking_details(
-    scenario: MultiTargetScenario, result: AlgorithmResult, view: TrackerView
+    scenario: MultiTargetScenario | MeasurementCSV, result: AlgorithmResult, view: TrackerView
 ) -> None:
-    evaluation = evaluate_tracker(view, scenario.labels, scenario.truth)
+    evaluation = (
+        evaluate_tracker(view, scenario.labels, scenario.truth)
+        if isinstance(scenario, MultiTargetScenario)
+        else None
+    )
+    truth_metrics: dict[str, float | int | str] = {
+        "Correct associations": "N/A",
+        "Incorrect associations": "N/A",
+        "Clutter assignments": "N/A",
+        "Confirmed RMSE (m)": "N/A",
+    }
+    if evaluation is not None:
+        truth_metrics = evaluation.metrics
     values = {
         **view.metrics,
-        **evaluation.metrics,
+        **truth_metrics,
         "Runtime (ms)": result.metrics["Runtime (ms)"],
     }
     st.caption(
@@ -55,16 +68,24 @@ def tracking_details(
         st.caption("Unmatched measurements · each initializes a new Tentative track this scan.")
         st.dataframe(view.unmatched_measurements, hide_index=True, width="stretch")
     with diagnostics:
-        st.caption(
-            "Evaluation only: identities are fixed by birth observations. Births are not "
-            "associations; clutter-born tracks cannot score correct matches. Incorrect includes "
-            "clutter assignments. Confirmed RMSE excludes unanchored tracks; duplicate tracks "
-            "may share a truth identity. Runtime excludes evaluation."
-        )
-        st.dataframe(evaluation.events, hide_index=True, width="stretch")
-        st.caption("Birth identity mapping · evaluation only")
-        st.dataframe(evaluation.metadata["birth_identities"], hide_index=True, width="stretch")
-        st.caption("Scored Confirmed positions · exact current-scan truth only")
-        st.dataframe(evaluation.metadata["confirmed_errors"], hide_index=True, width="stretch")
+        if evaluation is not None:
+            st.caption(
+                "Evaluation only: identities are fixed by birth observations. Births are not "
+                "associations; clutter-born tracks cannot score correct matches. "
+                "Incorrect includes clutter assignments. "
+                "Confirmed RMSE excludes unanchored tracks; duplicate tracks "
+                "may share a truth identity. Runtime excludes evaluation."
+            )
+            st.dataframe(evaluation.events, hide_index=True, width="stretch")
+            st.caption("Birth identity mapping · evaluation only")
+            st.dataframe(evaluation.metadata["birth_identities"], hide_index=True, width="stretch")
+            st.caption("Scored Confirmed positions · exact current-scan truth only")
+            st.dataframe(evaluation.metadata["confirmed_errors"], hide_index=True, width="stretch")
+        else:
+            st.caption(
+                "Truth evaluation unavailable for external CSV. Source metadata, including any "
+                "truth/clutter columns, is not used for tracking or evaluation. "
+                "Only scans containing measurements are represented."
+            )
         st.caption("State history through this scan · deleted rows retained; covariance: x,y,vx,vy")
         st.dataframe(view.history, hide_index=True, width="stretch")

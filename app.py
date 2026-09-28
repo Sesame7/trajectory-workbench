@@ -37,7 +37,8 @@ from data.generators import (
     generate_missed_detections,
     generate_track,
 )
-from data.multi_target import MULTI_TARGET_DATASET, generate_multi_target
+from data.measurement_csv import load_measurement_csv
+from data.multi_target import MULTI_TARGET_DATASET, MultiTargetScenario, generate_multi_target
 from ui.playback import trajectory_view
 from ui.statistics import track_statistics_view
 from ui.tracking import COMPLETE_TRACKER_MODES
@@ -114,7 +115,9 @@ def main() -> None:
     with st.sidebar, st.container(key="controls", gap="xsmall"):
         st.header("Controls")
         st.subheader("Data")
-        source = st.selectbox("Data source", ["Synthetic", "CSV"], key="data_source")
+        source = st.selectbox(
+            "Data source", ["Synthetic", "CSV", "Multi-target CSV"], key="data_source"
+        )
         dataset_params = {}
         points: int | None = None
         if source == "Synthetic":
@@ -165,6 +168,37 @@ def main() -> None:
                     )
                 else:
                     track = generate_track(dataset, **dataset_params)
+        elif source == "Multi-target CSV":
+            dataset, is_area = "Multi-target CSV", False
+            uploaded = st.file_uploader(
+                "Measurement CSV",
+                type=["csv"],
+                key="measurement_csv_upload",
+                help="UTF-8 CSV: timestamp, x, y; optional unique measurement_id. "
+                "XY in metres; numeric seconds or UTC-normalized datetimes. "
+                "Extra columns remain source metadata only.",
+            )
+            st.caption(
+                "Equal timestamps form a scan. Scans with zero measurements cannot be encoded."
+            )
+            if uploaded is not None:
+                content = uploaded.getvalue()
+                import_id = sha256(content).hexdigest()
+                try:
+                    multi_target = load_measurement_csv(content)
+                except ValueError as exc:
+                    import_error = str(exc)
+                else:
+                    summary = multi_target.summary
+                    st.caption(
+                        f"{summary['Measurements']:,} measurements · {summary['Scans']:,} scans · "
+                        f"Duration: {summary['Duration (s)']:.2f} s"
+                    )
+                    st.caption(
+                        f"Measurements/scan: mean {summary['Mean measurements/scan']:.2f}, "
+                        f"max {summary['Max measurements/scan']} · {summary['Timestamp type']} · "
+                        f"IDs: {summary['Measurement IDs']}"
+                    )
         else:
             dataset, is_area = "CSV", False
             uploaded = st.file_uploader(
@@ -202,7 +236,7 @@ def main() -> None:
             ["Coverage planning"]
             if is_area
             else ["Multi-target tracking"]
-            if multi_target is not None
+            if multi_target is not None or source == "Multi-target CSV"
             else ["State estimation"]
             if dataset == MISSED_DATASET
             else [
@@ -228,6 +262,8 @@ def main() -> None:
             "Algorithm",
             ["Moving Average", "Savitzky–Golay"]
             if function == "Smoothing"
+            else list(COMPLETE_TRACKER_MODES)
+            if source == "Multi-target CSV"
             else ["Euclidean gating", *ASSOCIATION_METHODS, *COMPLETE_TRACKER_MODES]
             if function == "Multi-target tracking"
             else list(ESTIMATORS)
@@ -243,6 +279,9 @@ def main() -> None:
             params["radius"] = st.number_input("Gate radius (m)", 0.1, 50.0, 8.0, 0.5)
             st.caption(
                 "Anonymous observations initiate tracks; Kalman CV updates or coasts. "
+                "CSV metadata is not used for tracking or truth evaluation."
+                if source == "Multi-target CSV"
+                else "Anonymous observations initiate tracks; Kalman CV updates or coasts. "
                 "Truth is used only for evaluation."
                 if algorithm in COMPLETE_TRACKER_MODES
                 else "Supplied initial states; CV prediction only. "
@@ -412,6 +451,9 @@ def main() -> None:
                     )
                     result.metadata["complete_tracker"] = True
                 else:
+                    # Teaching modes require synthetic supplied priors; CSV exposes only
+                    # complete tracker modes, which initialize from anonymous observations.
+                    assert isinstance(multi_target, MultiTargetScenario)
                     result = predict_gate_timeline(
                         multi_target.initial_states,
                         multi_target.timestamps,
@@ -495,10 +537,12 @@ def main() -> None:
             function=function,
             revision=(signature, id(result), id(comparison)),
         )
-    if multi_target is not None:
+    if multi_target is not None or source == "Multi-target CSV":
         if result is None:
             st.info(
-                "Preview · Press Run to create tracks from anonymous observations."
+                "Choose a valid measurement CSV to enable Run."
+                if multi_target is None
+                else "Preview · Press Run to create tracks from anonymous observations."
                 if algorithm in COMPLETE_TRACKER_MODES
                 else (
                     "Preview · Select parameters and press Run to compute scan "

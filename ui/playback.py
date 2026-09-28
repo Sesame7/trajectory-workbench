@@ -11,6 +11,7 @@ from algorithms.prediction import predict_state, prediction_endpoint_error
 from core.playback import PlaybackState, Timeline, format_timestamp, history_until
 from core.result import AlgorithmResult
 from core.tracking_view import tracker_view
+from data.measurement_csv import MeasurementCSV
 from data.multi_target import MultiTargetScenario
 from ui.gating import gating_details
 from ui.tracking import tracking_details
@@ -29,7 +30,7 @@ def trajectory_view(
     comparison: dict[str, AlgorithmResult] | None = None,
     prediction_horizon: float | None = None,
     truth: pd.DataFrame | None = None,
-    multi_target: MultiTargetScenario | None = None,
+    multi_target: MultiTargetScenario | MeasurementCSV | None = None,
     key: str = "trajectory",
 ) -> None:
     """Render the plot and its controls without recomputing algorithms during playback."""
@@ -133,7 +134,9 @@ def trajectory_view(
             tracking_figure(multi_target, result, view)
             if multi_target is not None and result is not None and view is not None
             else gating_figure(multi_target, result, scan_time)
-            if multi_target is not None and result is not None and scan_time is not None
+            if isinstance(multi_target, MultiTargetScenario)
+            and result is not None
+            and scan_time is not None
             else trajectory_figure(
                 track,
                 area=area,
@@ -229,6 +232,7 @@ def trajectory_view(
             if view is not None:
                 tracking_details(multi_target, result, view)
             else:
+                assert isinstance(multi_target, MultiTargetScenario)
                 gating_details(multi_target, result, scan_time)
         if coasting and result is not None and result.tracks is not None:
             history = (

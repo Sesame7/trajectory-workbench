@@ -9,6 +9,7 @@ coverage planning remain available. Coordinates are Cartesian XY in metres.
 ## Capabilities
 
 - Deterministic synthetic datasets and local CSV import with single-track selection.
+- Anonymous multi-target measurement CSV import for complete Greedy/Hungarian tracking.
 - Equal-scale XY plots, timestamp-based playback, and compact trajectory statistics.
 - Uniform-time resampling, Moving Average and Savitzky–Golay smoothing, and threshold
   outlier detection with optional cleaning.
@@ -49,7 +50,7 @@ extra installs pytest and Ruff; Pyright is installed separately.
 
 ## Workflow
 
-Choose Synthetic or CSV under Data, select a dataset/track, choose Function and
+Choose Synthetic, CSV (single-track), or Multi-target CSV under Data, then Function and
 Algorithm, set parameters, then **Run**. Changing analysis inputs hides stale
 results until Run; **Reset** restores the default demo. Operations always use the
 selected original input; preprocessing results are not automatically chained.
@@ -99,6 +100,44 @@ comparison and prediction. Truth-based metrics show N/A because CSV imports reta
 only the four core columns. Files are read into local memory without modifying the
 source or using an upload service. Empty input is rejected; Streamlit's upload limit
 applies (200 MB by default).
+
+### Multi-target measurement CSV import
+
+Choose **Data source → Multi-target CSV**, upload a UTF-8 CSV, then select
+**Complete tracker — Greedy** or **Complete tracker — Hungarian** and Run.
+Required columns are `timestamp,x,y`; `measurement_id` is optional:
+
+```csv
+timestamp,x,y
+0.0,10,20
+0.0,50,30
+0.5,11,20
+0.5,49,31
+```
+
+Supplied IDs remain unchanged text (including leading zeros) and must be non-empty
+and unique across the file. If absent, IDs are generated as `m000001`, `m000002`, …
+in original source-row order. XY must be finite numeric metres. Numeric seconds and
+pandas-compatible datetimes use the same parsing/UTC conventions as single-track CSV.
+Mixed numeric/datetime values and missing/invalid timestamps are rejected.
+
+Exactly equal parsed timestamps form one scan. Repeated timestamps within a scan
+are valid, but scan groups must increase in source order: `0,0,0.5,0.5,1` is valid;
+`0,0.5,0` is rejected. There is no sorting, tolerance grouping or repair. The compact
+summary shows measurement/scan counts, duration, mean/max measurements per scan,
+timestamp type and whether IDs were supplied or generated.
+
+Extra columns are preserved as strings in the importer's separate source DataFrame.
+Only `timestamp,measurement_id,x,y` reaches the tracker. Even CSV columns named
+`truth_target_id` or `is_clutter` are source metadata only: external CSV never runs
+synthetic truth evaluation, and its truth-based metrics show N/A. Equal-scale plotting,
+track lifecycle and scan playback use the existing complete tracker. Teaching modes
+with supplied priors remain available for the synthetic scenario.
+
+**Only scans with at least one measurement row are represented.** Gaps between
+recorded timestamps use actual elapsed time for prediction but do not imply extra
+missed scans for lifecycle counting. No empty-scan rows or separate scan schedules
+are inferred/imported. Export and expanded real-data diagnostics are not included.
 
 ### Playback and statistics
 
@@ -325,8 +364,9 @@ ID-switch and fragmentation metrics are not implemented.
 
 ## Scope and limitations
 
-- Multi-target workflows use synthetic data only; no multi-target CSV import,
-  geographic projection or live ingestion.
+- Multi-target input supports synthetic scans or anonymous measurement CSVs. CSV
+  cannot represent zero-detection scans or provide truth evaluation. No geographic
+  projection, live ingestion, track/result export or real-data diagnostic dashboards.
 - The complete tracker uses Kalman CV, fixed-radius Euclidean gates (not
   covariance-aware/Mahalanobis gates), consecutive-hit confirmation and
   consecutive-miss deletion. No M-of-N confirmation, IMM, JPDA/MHT or EKF/UKF.
