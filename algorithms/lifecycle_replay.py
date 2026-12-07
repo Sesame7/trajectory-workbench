@@ -4,9 +4,8 @@ from dataclasses import asdict, dataclass
 
 import pandas as pd
 
-from algorithms.gating import scan_timestamp
 from algorithms.lifecycle import LifecycleManager, TrackState
-from core.playback import Timestamp
+from core.playback import Timestamp, scan_timestamp
 from core.result import AlgorithmResult
 
 RECORD_COLUMNS = [
@@ -51,25 +50,17 @@ def replay_association_lifecycle(
     confirmation_hits: int = 3,
     max_misses: int = 5,
 ) -> LifecycleView:
-    """Derive metadata through the latest scan at/before time (final scan if None).
+    """Show lifecycle records for fixed priors that have received an assignment.
 
-    A supplied prior's first association starts one tentative lifecycle record and
-    counts as hit one. Its subsequent assignments drive hits; absent assignments
-    drive misses. The mapping uses prior IDs only, never simulator target labels.
-    Once deleted, that prior's later assignments are ignored by lifecycle replay;
-    they remain in the unchanged Phase 3B demonstration. No replacement is born.
-
-    Unmatched observations do not initiate records here. Newly created records
-    have no motion state and never feed back into prediction/gating/association.
-    Every call starts a fresh manager, so seeks, reruns and input order cannot
-    accumulate lifecycle mutations. Records are metadata, not XY trajectories.
+    Replay through the selected scan. Each prior can start one record, and its
+    lifecycle is independent of the supplied motion states.
     """
     pairs = result.metadata.get("association_pairs")
     if result.tracks is None or result.tracks.empty or not isinstance(pairs, pd.DataFrame):
         raise ValueError("Lifecycle replay requires a predicted timeline and association pairs.")
     if not {"timestamp", "track_id", "measurement_id"}.issubset(pairs.columns):
         raise ValueError("Association pairs need timestamp, track_id and measurement_id.")
-    stamp = scan_timestamp(result, current_time)
+    stamp = scan_timestamp(result.tracks, current_time)
     timestamps = result.tracks["timestamp"]
     assert isinstance(timestamps, pd.Series)
     schedule = timestamps.drop_duplicates().sort_values()

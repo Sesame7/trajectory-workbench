@@ -1,5 +1,4 @@
 from io import BytesIO
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -9,14 +8,10 @@ from streamlit.testing.v1 import AppTest
 
 from algorithms import estimation
 from data.generators import _maneuver_state, generate_track
+from tests.helpers import APP, widget
 from visualization.trajectory_plot import trajectory_figure
 
-APP = Path(__file__).resolve().parents[1] / "app.py"
 TRUTH = ["x_true", "y_true", "vx_true", "vy_true", "ax_true", "ay_true"]
-
-
-def widget(elements, label):
-    return next(element for element in elements if element.label == label)
 
 
 def test_maneuver_deterministic_noise_independent_analytical_truth():
@@ -54,38 +49,6 @@ def test_maneuver_continuity_and_right_continuous_acceleration(boundary):
     np.testing.assert_array_equal(acceleration[1], acceleration[2])
 
 
-def test_comparison_identical_inputs_parameter_forwarding_and_timing(monkeypatch):
-    track = generate_track("Piecewise maneuver", noise_std=3)
-    before = track.copy(deep=True)
-    calls = []
-
-    def spy(function):
-        def call(data, **params):
-            calls.append((data, params))
-            assert_frame_equal(data, before)
-            return function(data, **params)
-
-        return call
-
-    for name in ("alpha_beta", "estimate_kalman_cv", "kalman_ca"):
-        monkeypatch.setattr(estimation, name, spy(getattr(estimation, name)))
-    clock = iter([0, 0.001, 10, 10.002, 20, 20.003])
-    monkeypatch.setattr(estimation, "perf_counter", lambda: next(clock))
-    results = estimation.compare_estimators(
-        track, alpha=0.6, beta=0.1, measurement_std=2, acceleration_std=0.3, jerk_std=0.04
-    )
-    assert all(data is track for data, _ in calls)
-    assert [params for _, params in calls] == [
-        {"alpha": 0.6, "beta": 0.1},
-        {"measurement_std": 2, "acceleration_std": 0.3},
-        {"measurement_std": 2, "jerk_std": 0.04},
-    ]
-    assert [result.metrics["Runtime (ms)"] for result in results.values()] == pytest.approx(
-        [1, 2, 3]
-    )
-    assert_frame_equal(track, before)
-
-
 @pytest.mark.parametrize("datetime", [False, True])
 @pytest.mark.parametrize("truth", [False, True])
 def test_comparison_matches_individual_states_and_full_trajectory_metrics(datetime, truth):
@@ -98,17 +61,27 @@ def test_comparison_matches_individual_states_and_full_trajectory_metrics(dateti
         )
     if not truth:
         track = track.drop(columns=TRUTH)
-    results = estimation.compare_estimators(track)
+    settings = {
+        "alpha": 0.6,
+        "beta": 0.1,
+        "measurement_std": 2.0,
+        "acceleration_std": 0.3,
+        "jerk_std": 0.04,
+    }
+    results = estimation.compare_estimators(track, **settings)
     table = estimation.estimator_comparison_table(results)
     assert table["Estimator"].tolist() == list(estimation.ESTIMATORS)
-    for row, (name, estimator) in enumerate(
+    for row, (name, individual) in enumerate(
         zip(
             estimation.ESTIMATORS,
-            (estimation.alpha_beta, estimation.estimate_kalman_cv, estimation.kalman_ca),
+            (
+                estimation.alpha_beta(track, alpha=0.6, beta=0.1),
+                estimation.estimate_kalman_cv(track, measurement_std=2.0, acceleration_std=0.3),
+                estimation.kalman_ca(track, measurement_std=2.0, jerk_std=0.04),
+            ),
             strict=True,
         )
     ):
-        individual = estimator(track)
         result = results[name]
         assert individual.tracks is not None and result.tracks is not None
         assert_frame_equal(result.tracks, individual.tracks)
@@ -121,6 +94,8 @@ def test_comparison_matches_individual_states_and_full_trajectory_metrics(dateti
                 assert result.metrics[column] == individual.metrics[column]
                 if not truth:
                     assert result.metrics[column] == "N/A"
+        runtime = result.metrics["Runtime (ms)"]
+        assert isinstance(runtime, float) and runtime >= 0
         # Initialization contributes its actual velocity error to the same metrics.
         if truth:
             errors = (

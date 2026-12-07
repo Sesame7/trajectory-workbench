@@ -1,4 +1,4 @@
-"""Birth-anchored synthetic evaluation, downstream of tracker decisions only."""
+"""Evaluate synthetic assignments with fixed-prior or birth-anchored identities."""
 
 import numpy as np
 import pandas as pd
@@ -7,19 +7,58 @@ from core.result import AlgorithmResult
 from core.tracking_view import TrackerView
 
 
+def _score_matches(scored: pd.DataFrame, expected_id: str) -> AlgorithmResult:
+    clutter = scored["is_clutter"].eq(True).to_numpy(dtype=bool)
+    same_target = scored["truth_target_id"].eq(scored[expected_id]).fillna(False)
+    correct = same_target.to_numpy(dtype=bool) & ~clutter
+    scored["evaluation"] = np.where(
+        correct, "Correct", np.where(clutter, "Clutter", "Wrong target")
+    )
+    return AlgorithmResult(
+        events=scored,
+        metrics={
+            "Correct associations": int(correct.sum()),
+            "Incorrect associations": int((~correct).sum()),
+            "Clutter assignments": int(clutter.sum()),
+        },
+    )
+
+
+def evaluate_associations(
+    matches: pd.DataFrame, labels: pd.DataFrame, track_truth: pd.DataFrame
+) -> AlgorithmResult:
+    """Score assignments using the synthetic target IDs of supplied priors."""
+    if not {"measurement_id", "truth_target_id", "is_clutter"}.issubset(labels.columns):
+        raise ValueError("Evaluation requires measurement truth/clutter labels.")
+    if not {"track_id", "target_id"}.issubset(track_truth.columns):
+        raise ValueError("Evaluation requires an explicit track-to-target mapping.")
+    if (
+        labels.measurement_id.isna().any()
+        or labels.measurement_id.duplicated().any()
+        or track_truth.track_id.isna().any()
+        or track_truth.track_id.duplicated().any()
+        or track_truth.target_id.isna().any()
+    ):
+        raise ValueError("Evaluation mappings require unique non-null observation/track IDs.")
+    if (
+        not matches.measurement_id.isin(labels.measurement_id).all()
+        or not matches.track_id.isin(track_truth.track_id).all()
+    ):
+        raise ValueError("Evaluation mapping is missing a matched ID.")
+    scored = matches.merge(labels, on="measurement_id", validate="many_to_one").merge(
+        track_truth, on="track_id", validate="many_to_one"
+    )
+    if not scored.is_clutter.isin([True, False]).all() or (
+        scored.loc[scored.is_clutter.eq(False), "truth_target_id"].isna().any()
+    ):
+        raise ValueError("Evaluation needs a clutter flag and a truth ID for each detection.")
+    return _score_matches(scored, "target_id")
+
+
 def evaluate_tracker(
     view: TrackerView, labels: pd.DataFrame, truth: pd.DataFrame
 ) -> AlgorithmResult:
-    """Score current-scan updates against the target of each track's birth observation.
-
-    Births are not associations. The fixed evaluation identity never changes after
-    birth, even after a wrong association. Clutter-born tracks have no identity and
-    cannot score correct associations. Incorrect includes clutter assignments.
-    Position RMSE uses only current Confirmed tracks with a non-clutter birth and
-    truth at this exact timestamp. This is not a global track-to-truth assignment:
-    duplicate tracks may share an identity, and unanchored tracks are not scored.
-    No labels or derived mapping are returned to the tracker.
-    """
+    """Score the selected scan using the target of each track's first observation."""
     required = {"measurement_id", "truth_target_id", "is_clutter"}
     if not required.issubset(labels.columns):
         raise ValueError("Evaluation requires observation truth/clutter labels.")
@@ -46,12 +85,7 @@ def evaluate_tracker(
     scored = view.matches.merge(labels, on="measurement_id", validate="one_to_one").merge(
         identities, on="track_id", validate="one_to_one"
     )
-    clutter = scored["is_clutter"].eq(True).to_numpy(dtype=bool)
-    same_target = scored["truth_target_id"].eq(scored["birth_target_id"])
-    correct = (scored["birth_target_id"].notna() & same_target).to_numpy(dtype=bool) & ~clutter
-    scored["evaluation"] = np.where(
-        correct, "Correct", np.where(clutter, "Clutter", "Wrong target")
-    )
+    evaluation = _score_matches(scored, "birth_target_id")
     confirmed = view.active.loc[view.active["state"] == "Confirmed"].merge(
         identities.dropna(subset=["birth_target_id"]), on="track_id", validate="one_to_one"
     )
@@ -66,13 +100,8 @@ def evaluate_tracker(
         axis=1,
     )
     positions["position_error_m"] = errors
-    return AlgorithmResult(
-        events=scored,
-        metrics={
-            "Correct associations": int(correct.sum()),
-            "Incorrect associations": int((~correct).sum()),
-            "Clutter assignments": int(clutter.sum()),
-            "Confirmed RMSE (m)": float(np.sqrt(np.mean(errors**2))) if len(errors) else "N/A",
-        },
-        metadata={"birth_identities": anchors, "confirmed_errors": positions},
+    evaluation.metrics["Confirmed RMSE (m)"] = (
+        float(np.sqrt(np.mean(errors**2))) if errors.size else "N/A"
     )
+    evaluation.metadata.update(birth_identities=anchors, confirmed_errors=positions)
+    return evaluation

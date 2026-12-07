@@ -6,6 +6,13 @@ import pandas as pd
 REQUIRED_COLUMNS = ("track_id", "timestamp", "x", "y")
 
 
+def elapsed_seconds(stamps: pd.Series, origin: float | pd.Timestamp) -> np.ndarray:
+    """Measure numeric or datetime timestamps relative to an origin in seconds."""
+    if isinstance(origin, pd.Timestamp):
+        return (stamps - origin).dt.total_seconds().to_numpy(dtype=float)
+    return stamps.to_numpy(dtype=float) - origin
+
+
 def validate_track(track: pd.DataFrame) -> np.ndarray:
     """Validate one time-ordered track; return elapsed seconds without changing input.
 
@@ -13,6 +20,8 @@ def validate_track(track: pd.DataFrame) -> np.ndarray:
     tracks are valid if they have the required columns. Multiple tracks must be
     processed separately so algorithms never connect unrelated objects.
     """
+    if not track.columns.is_unique:
+        raise ValueError("Trajectory columns must be unique.")
     missing = set(REQUIRED_COLUMNS) - set(track.columns)
     if missing:
         raise ValueError(f"Missing trajectory columns: {', '.join(sorted(missing))}")
@@ -29,13 +38,16 @@ def validate_track(track: pd.DataFrame) -> np.ndarray:
     if not np.isfinite(xy).all():
         raise ValueError("Coordinates must be finite numbers.")
     stamps = track["timestamp"]
+    assert isinstance(stamps, pd.Series)
     if pd.api.types.is_datetime64_any_dtype(stamps):
-        seconds = (stamps - stamps.iloc[0]).dt.total_seconds().to_numpy(dtype=float)
+        origin = stamps.iloc[0]
+        if not isinstance(origin, pd.Timestamp):
+            raise ValueError("Timestamps must be finite and strictly increasing.")
     elif pd.api.types.is_numeric_dtype(stamps):
-        seconds = stamps.to_numpy(dtype=float)
-        seconds = seconds - seconds[0]
+        origin = float(stamps.iloc[0])
     else:
         raise ValueError("Timestamps must be numeric seconds or pandas datetimes.")
+    seconds = elapsed_seconds(stamps, origin)
     if not np.isfinite(seconds).all() or np.any(np.diff(seconds) <= 0):
         raise ValueError("Timestamps must be finite and strictly increasing.")
     return seconds

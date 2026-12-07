@@ -28,7 +28,7 @@ from algorithms.tracking import track_measurements
 from core.playback import format_timestamp
 from core.result import AlgorithmResult
 from core.statistics import trajectory_statistics
-from data.csv_import import load_csv_trajectory
+from data.csv_import import load_csv_trajectory, load_measurement_csv
 from data.generators import (
     AREA_DATASETS,
     MISSED_DATASET,
@@ -37,23 +37,26 @@ from data.generators import (
     generate_missed_detections,
     generate_track,
 )
-from data.measurement_csv import load_measurement_csv
 from data.multi_target import MULTI_TARGET_DATASET, MultiTargetScenario, generate_multi_target
 from ui.playback import trajectory_view
+from ui.results import metric_grid
 from ui.statistics import track_statistics_view
 from ui.tracking import COMPLETE_TRACKER_MODES
 
-ALGORITHMS = {
-    "Simplification": "Largest Triangle Three Buckets (LTTB)",
-    "Filtering": "Constant-velocity Kalman filter",
-    "State estimation": "Alpha-Beta",
-    "Pattern detection": "Two-lobe figure-eight heuristic",
-    "Coverage planning": "Lawn-mower polygon coverage",
-    "Preprocessing": "Uniform-time resampling",
-    "Smoothing": "Moving Average",
-    "Outlier detection": "XY threshold rules",
-    "Multi-target tracking": "Euclidean gating",
+TRACK_ALGORITHMS = {
+    "Simplification": {"Largest Triangle Three Buckets (LTTB)": simplify_lttb},
+    "Filtering": {"Constant-velocity Kalman filter": kalman_cv},
+    "State estimation": dict(
+        zip(ESTIMATORS, (alpha_beta, estimate_kalman_cv, kalman_ca), strict=True)
+    ),
+    "Pattern detection": {"Two-lobe figure-eight heuristic": detect_figure_eight},
+    "Preprocessing": {"Uniform-time resampling": resample_uniform},
+    "Smoothing": {"Moving Average": smooth_moving_average, "Savitzky–Golay": smooth_savgol},
+    "Outlier detection": {"XY threshold rules": detect_outliers},
 }
+ESTIMATION_DATASETS = {"Constant acceleration", "Piecewise maneuver", MISSED_DATASET}
+
+VERSION = "0.4.0"
 
 # Streamlit provides container gaps, but no padding or metric typography controls.
 LAYOUT_CSS = """
@@ -88,19 +91,11 @@ def dataset_changed() -> None:
         else "Filtering"
         if dataset == "Noisy constant velocity"
         else "State estimation"
-        if dataset in {"Constant acceleration", "Piecewise maneuver", MISSED_DATASET}
+        if dataset in ESTIMATION_DATASETS
         else "Simplification"
     )
     st.session_state["noise_std"] = (
-        3.0
-        if dataset
-        in {
-            "Noisy constant velocity",
-            "Constant acceleration",
-            "Piecewise maneuver",
-            MISSED_DATASET,
-        }
-        else 0.3
+        3.0 if dataset == "Noisy constant velocity" or dataset in ESTIMATION_DATASETS else 0.3
     )
 
 
@@ -163,9 +158,7 @@ def main() -> None:
                         track, truth = generate_missed_detections(**dataset_params)
                     except ValueError as exc:
                         st.error(str(exc))
-                    st.caption(
-                        "Measurements absent on [start, end); truth retains every expected update."
-                    )
+                    st.caption("The gap includes its start and excludes its end.")
                 else:
                     track = generate_track(dataset, **dataset_params)
         elif source == "Multi-target CSV":
@@ -174,13 +167,10 @@ def main() -> None:
                 "Measurement CSV",
                 type=["csv"],
                 key="measurement_csv_upload",
-                help="UTF-8 CSV: timestamp, x, y; optional unique measurement_id. "
-                "XY in metres; numeric seconds or UTC-normalized datetimes. "
-                "Extra columns remain source metadata only.",
+                help="UTF-8 columns: timestamp, x, y, optional unique measurement_id. "
+                "Use metres and seconds or ISO 8601 timestamps.",
             )
-            st.caption(
-                "Equal timestamps form a scan. Scans with zero measurements cannot be encoded."
-            )
+            st.caption("Equal timestamps group measurements into observed scans.")
             if uploaded is not None:
                 content = uploaded.getvalue()
                 import_id = sha256(content).hexdigest()
@@ -205,8 +195,8 @@ def main() -> None:
                 "Trajectory CSV",
                 type=["csv"],
                 key="csv_upload",
-                help="UTF-8 CSV: track_id, timestamp, x, y. XY in metres; timestamps in seconds "
-                "or datetime strings (normalized to UTC). Extra columns are ignored.",
+                help="UTF-8 columns: track_id, timestamp, x, y. "
+                "Use metres and seconds or ISO 8601 timestamps.",
             )
             if uploaded is not None:
                 content = uploaded.getvalue()
@@ -239,11 +229,7 @@ def main() -> None:
             if multi_target is not None or source == "Multi-target CSV"
             else ["State estimation"]
             if dataset == MISSED_DATASET
-            else [
-                name
-                for name in ALGORITHMS
-                if name not in {"Coverage planning", "Multi-target tracking"}
-            ]
+            else list(TRACK_ALGORITHMS)
         )
         default_function = "Filtering" if dataset == "Noisy constant velocity" else "Simplification"
         st.session_state.setdefault(
@@ -258,35 +244,28 @@ def main() -> None:
             and not coasting
             and st.checkbox("Compare estimators", key="compare_estimators")
         )
+        if function == "Multi-target tracking":
+            algorithms = list(COMPLETE_TRACKER_MODES)
+            if source == "Synthetic":
+                algorithms = ["Euclidean gating", *ASSOCIATION_METHODS, *algorithms]
+        elif is_area:
+            algorithms = ["Lawn-mower polygon coverage"]
+        else:
+            algorithms = list(TRACK_ALGORITHMS[function])
         algorithm = st.selectbox(
             "Algorithm",
-            ["Moving Average", "Savitzky–Golay"]
-            if function == "Smoothing"
-            else list(COMPLETE_TRACKER_MODES)
-            if source == "Multi-target CSV"
-            else ["Euclidean gating", *ASSOCIATION_METHODS, *COMPLETE_TRACKER_MODES]
-            if function == "Multi-target tracking"
-            else list(ESTIMATORS)
-            if function == "State estimation"
-            else [ALGORITHMS[function]],
+            algorithms,
             index=2 if function == "State estimation" and dataset == "Constant acceleration" else 0,
-            disabled=compare
-            or function not in {"Smoothing", "State estimation", "Multi-target tracking"},
+            disabled=compare or len(algorithms) == 1,
         )
         st.subheader("Parameters")
         params = {}
         if function == "Multi-target tracking":
             params["radius"] = st.number_input("Gate radius (m)", 0.1, 50.0, 8.0, 0.5)
             st.caption(
-                "Anonymous observations initiate tracks; Kalman CV updates or coasts. "
-                "CSV metadata is not used for tracking or truth evaluation."
-                if source == "Multi-target CSV"
-                else "Anonymous observations initiate tracks; Kalman CV updates or coasts. "
-                "Truth is used only for evaluation."
+                "Kalman CV tracks start from unmatched measurements."
                 if algorithm in COMPLETE_TRACKER_MODES
-                else "Supplied initial states; CV prediction only. "
-                "Association decisions do not update states. "
-                "Truth/clutter labels are shown only for synthetic evaluation."
+                else "Constant-velocity predictions from fixed prior states."
             )
         elif function == "Simplification":
             # A single imported sample is valid; LTTB already returns short tracks unchanged.
@@ -382,20 +361,14 @@ def main() -> None:
                         "State: position and velocity. Process noise permits changes in velocity."
                     )
             if compare:
-                st.caption(
-                    "All three estimators use the same measurements. "
-                    "Measurement std is shared by both Kalman filters."
-                )
+                st.caption("Both Kalman filters share the measurement noise setting.")
         elif function == "Pattern detection":
             params["closure_tolerance"] = st.slider("Maximum closure ratio", 0.01, 0.5, 0.15, 0.01)
             params["min_lobe_balance"] = st.slider("Minimum lobe area ratio", 0.05, 1.0, 0.25, 0.05)
             params["smoothing_window"] = st.select_slider(
                 "Detection smoothing window (samples)", [1, 5, 11, 21, 31], value=11
             )
-            st.caption(
-                "One closed cycle with two opposite-winding lobes. "
-                "Shape score is not a probability."
-            )
+            st.caption("Detects one closed cycle with two oppositely wound lobes.")
         else:
             params["spacing"] = st.number_input("Lane / swath spacing (m)", 2.0, 50.0, 10.0, 1.0)
             params["angle_degrees"] = st.slider("Sweep angle (°)", 0, 179, 0)
@@ -412,7 +385,7 @@ def main() -> None:
                 step=0.5,
                 key="prediction_horizon",
                 disabled=not show_prediction,
-                help="Projects the current estimated state forward without future measurements.",
+                help="Forecast from the latest estimate at the selected time.",
             )
             if show_prediction:
                 prediction_horizon = horizon
@@ -435,12 +408,12 @@ def main() -> None:
         compare,
         tuple(params.items()),
     )
+    result: AlgorithmResult | None = None
+    comparison: dict[str, AlgorithmResult] | None = None
     if run:
-        st.session_state.pop("result", None)
-        st.session_state.pop("comparison_results", None)
+        st.session_state.pop("completed_run", None)
         started = perf_counter()
         try:
-            # Dataset/function options guarantee the matching input is present.
             if multi_target is not None:
                 if algorithm in COMPLETE_TRACKER_MODES:
                     result = track_measurements(
@@ -449,10 +422,7 @@ def main() -> None:
                         method=COMPLETE_TRACKER_MODES[algorithm],
                         gate_radius=params["radius"],
                     )
-                    result.metadata["complete_tracker"] = True
                 else:
-                    # Teaching modes require synthetic supplied priors; CSV exposes only
-                    # complete tracker modes, which initialize from anonymous observations.
                     assert isinstance(multi_target, MultiTargetScenario)
                     result = predict_gate_timeline(
                         multi_target.initial_states,
@@ -464,66 +434,36 @@ def main() -> None:
                         result = associate_timeline(
                             result, multi_target.measurements, method=algorithm
                         )
-            elif compare:
-                assert track is not None
-                st.session_state["comparison_results"] = compare_estimators(track, **params)
-                result = None
-            elif function == "Coverage planning":
-                assert area is not None
+            elif area is not None:
                 result = plan_lawn_mower_coverage(area, **params)
             else:
                 assert track is not None
-                if function == "Simplification":
-                    result = simplify_lttb(track, **params)
-                elif function == "Filtering":
-                    result = kalman_cv(track, **params)
-                elif function == "State estimation":
-                    if coasting:
-                        assert truth is not None
-                        expected_timestamps = truth["timestamp"]
-                        assert isinstance(expected_timestamps, pd.Series)
-                        result = coast_track(
-                            track, expected_timestamps, estimator=algorithm, truth=truth, **params
-                        )
-                    elif algorithm == "Alpha-Beta":
-                        result = alpha_beta(track, **params)
-                    elif algorithm == "Kalman CV":
-                        result = estimate_kalman_cv(track, **params)
-                    else:
-                        result = kalman_ca(track, **params)
-                elif function == "Preprocessing":
-                    result = resample_uniform(track, **params)
-                elif function == "Smoothing":
-                    result = (
-                        smooth_moving_average(track, **params)
-                        if algorithm == "Moving Average"
-                        else smooth_savgol(track, **params)
+                if compare:
+                    comparison = compare_estimators(track, **params)
+                elif coasting:
+                    assert truth is not None
+                    expected_timestamps = truth["timestamp"]
+                    assert isinstance(expected_timestamps, pd.Series)
+                    result = coast_track(
+                        track, expected_timestamps, estimator=algorithm, truth=truth, **params
                     )
-                elif function == "Outlier detection":
-                    result = detect_outliers(track, **params)
                 else:
-                    result = detect_figure_eight(track, **params)
+                    result = TRACK_ALGORITHMS[function][algorithm](track, **params)
             if result is not None:
                 result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
-            st.session_state["result"] = result
-            st.session_state["result_signature"] = signature
+            st.session_state["completed_run"] = signature, result, comparison
         except ValueError as exc:
             st.error(str(exc))
-    result = (
-        st.session_state.get("result")
-        if st.session_state.get("result_signature") == signature
-        else None
-    )
-    comparison: dict[str, AlgorithmResult] | None = (
-        st.session_state.get("comparison_results")
-        if st.session_state.get("result_signature") == signature
-        else None
-    )
+    saved = st.session_state.get("completed_run")
+    if saved is None or saved[0] != signature:
+        result = comparison = None
+    else:
+        _, result, comparison = saved
 
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
         title_algorithm = "Estimator comparison" if compare else algorithm
-        st.caption(f"v0.3.0 · {dataset} · {title_algorithm} · Cartesian XY in metres")
+        st.caption(f"v{VERSION} · {dataset} · {title_algorithm} · Cartesian XY in metres")
         if import_error:
             st.error(f"CSV import failed: {import_error}")
         trajectory_view(
@@ -534,6 +474,7 @@ def main() -> None:
             prediction_horizon=prediction_horizon,
             truth=truth,
             multi_target=multi_target,
+            complete_tracker=algorithm in COMPLETE_TRACKER_MODES,
             function=function,
             revision=(signature, id(result), id(comparison)),
         )
@@ -542,12 +483,9 @@ def main() -> None:
             st.info(
                 "Choose a valid measurement CSV to enable Run."
                 if multi_target is None
-                else "Preview · Press Run to create tracks from anonymous observations."
+                else "Press Run to track the measurements."
                 if algorithm in COMPLETE_TRACKER_MODES
-                else (
-                    "Preview · Select parameters and press Run to compute scan "
-                    "predictions and gates."
-                )
+                else "Press Run to compute scan predictions and gates."
             )
         return
     if comparison is not None:
@@ -568,26 +506,15 @@ def main() -> None:
                     )
                 },
             )
-            st.caption(
-                "Full trajectory, including initialization. Fixed estimator order; no ranking."
-            )
+            st.caption("Full trajectory, including initialization.")
     elif result is None:
         st.info(
             "Choose a valid trajectory CSV in the Data section to preview and play it."
             if source == "CSV" and track is None
-            else "Preview · Select parameters and press Run to compute results."
+            else "Select parameters and press Run."
         )
     else:
-        with st.container(key="metrics", gap="xsmall"):
-            st.subheader("Metrics")
-            metrics = list(result.metrics.items())
-            columns_per_row = len(metrics) if len(metrics) <= 6 else (len(metrics) + 1) // 2
-            for offset in range(0, len(metrics), columns_per_row):
-                group = metrics[offset : offset + columns_per_row]
-                for column, (label, value) in zip(
-                    st.columns(len(group), gap="xsmall"), group, strict=True
-                ):
-                    column.metric(label, f"{value:,.2f}" if isinstance(value, float) else value)
+        metric_grid(result.metrics, columns=max(6, (len(result.metrics) + 1) // 2))
 
     if track is not None:
         track_statistics_view(trajectory_statistics(track))
@@ -620,7 +547,7 @@ def main() -> None:
     with data_tab:
         if function == "Outlier detection" and result is not None:
             st.caption(
-                "Cleaned trajectory: retained rows only; no interpolation or repair."
+                "Cleaned trajectory · Retained samples"
                 if result.tracks is not None
                 else "Original rows. Enable Show cleaned trajectory and Run for retained rows."
             )
@@ -653,9 +580,7 @@ def main() -> None:
         elif result is not None:
             st.json(result.metadata)
         else:
-            st.caption(
-                "Results refresh when you press Run. Reset restores the default demonstration."
-            )
+            st.caption("Run an algorithm to inspect its diagnostics.")
 
 
 if __name__ == "__main__":

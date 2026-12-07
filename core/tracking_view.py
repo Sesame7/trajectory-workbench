@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from core.playback import Timestamp
+from core.playback import Timestamp, scan_timestamp
 from core.result import AlgorithmResult
 
 
@@ -36,13 +36,8 @@ def tracker_view(
     assert result.tracks is not None and result.events is not None
     scans = result.metadata["scans"]
     assert isinstance(scans, pd.DataFrame)
-    available = scans if current_time is None else scans.loc[scans["timestamp"] <= current_time]
-    if available.empty:
-        raise ValueError("No tracker scan at or before the requested time.")
-    last = available.iloc[-1]
-    stamp = last["timestamp"]
-    stamp = stamp if isinstance(stamp, pd.Timestamp) else float(stamp)
-    index = int(last["scan_index"])
+    stamp = scan_timestamp(scans, current_time)
+    index = int(scans.loc[scans["timestamp"] == stamp, "scan_index"].iloc[0])
     history = result.tracks.loc[result.tracks["scan_index"] <= index].copy()
     active = history.loc[(history["scan_index"] == index) & (history["state"] != "Deleted")].copy()
     events = result.events.loc[result.events["scan_index"] <= index].copy()

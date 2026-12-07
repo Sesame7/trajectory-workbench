@@ -94,13 +94,7 @@ def simplify_lttb(
             next_start = stop
             next_stop = min(int(np.floor((bucket + 2) * width)) + 1, count)
             average = xy[next_start:next_stop].mean(axis=0)
-            a = xy[indices[-1]]
-            candidates = xy[start:stop]
-            areas = np.abs(
-                (a[0] - average[0]) * (candidates[:, 1] - a[1])
-                - (a[0] - candidates[:, 0]) * (average[1] - a[1])
-            )
-            indices.append(start + int(np.argmax(areas)))
+            indices.append(_largest_triangle(xy, start, stop, xy[indices[-1]], average))
         indices.append(count - 1)
         selected = np.array(indices)
     output = track.iloc[selected].copy()

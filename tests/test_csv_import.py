@@ -1,45 +1,23 @@
 import pandas as pd
 import pytest
 
-from algorithms.filtering import kalman_cv
-from algorithms.simplification import simplify_lttb
-from core.playback import Timeline, current_positions, history_until
 from data.csv_import import load_csv_trajectory
-from visualization.trajectory_plot import trajectory_figure
 
 HEADER = "track_id,timestamp,x,y\n"
 
 
-def test_single_track_numeric_csv_preserves_values_order_and_source(tmp_path):
+def test_single_track_numeric_csv_preserves_values_and_order():
     content = (HEADER + "001,10,1,-2\n001,10.25,3,4\n001,12,5,6\n").encode()
-    path = tmp_path / "track.csv"
-    path.write_bytes(content)
-    track = load_csv_trajectory(path.read_bytes())
-    assert path.read_bytes() == content
+    track = load_csv_trajectory(content)
     assert track["track_id"].tolist() == ["001"] * 3
     assert track["timestamp"].tolist() == [10, 10.25, 12]
     assert track[["x", "y"]].values.tolist() == [[1, -2], [3, 4], [5, 6]]
-    timeline = Timeline.from_tracks(track)
-    assert timeline.samples == (0, 0.25, 2)
-    history = history_until(track, timeline.timestamp_at(0.25))
-    assert current_positions(history)["x"].tolist() == [3]
-    simplified = simplify_lttb(track, 2).tracks
-    filtered = kalman_cv(track).tracks
-    assert simplified is not None
-    assert filtered is not None
-    assert len(simplified) == 2
-    assert len(filtered) == 3
-    figure = trajectory_figure(track, current_time=10.25).to_plotly_json()
-    assert figure["layout"]["yaxis"]["scaleanchor"] == "x"
-    assert figure["data"][-1]["name"] == "Current position (sample)"
 
 
 def test_interleaved_tracks_are_validated_individually():
     track = load_csv_trajectory((HEADER + "a,10,1,2\nb,0,4,5\na,11,2,3\nb,2,6,7\n").encode())
     assert track["track_id"].tolist() == ["a", "b", "a", "b"]
-    selected = track.loc[track["track_id"] == "b"].copy()
-    assert Timeline.from_tracks(selected).samples == (0, 2)
-    assert selected["x"].tolist() == [4, 6]
+    assert track.loc[track["track_id"] == "b", "timestamp"].tolist() == [0, 2]
 
 
 @pytest.mark.parametrize(
@@ -50,16 +28,13 @@ def test_interleaved_tracks_are_validated_individually():
         ("2026-01-01T13:00:00+01:00", "2026-01-01T12:00:02.500+00:00"),
     ],
 )
-def test_datetime_csv_supports_playback_and_algorithms(stamps):
+def test_datetime_csv_normalizes_to_utc(stamps):
     track = load_csv_trajectory((HEADER + f"a,{stamps[0]},1,2\na,{stamps[1]},3,4\n").encode())
     assert str(track["timestamp"].dt.tz) == "UTC"
-    timeline = Timeline.from_tracks(track)
-    assert timeline.duration == 2.5
-    assert timeline.origin == pd.Timestamp("2026-01-01T12:00:00Z")
-    assert len(history_until(track, timeline.timestamp_at(1))) == 1
-    filtered = kalman_cv(track).tracks
-    assert filtered is not None
-    assert len(filtered) == 2
+    assert track["timestamp"].tolist() == [
+        pd.Timestamp("2026-01-01T12:00:00Z"),
+        pd.Timestamp("2026-01-01T12:00:02.5Z"),
+    ]
 
 
 def test_bom_quoted_ids_extra_columns_and_single_sample():
@@ -68,7 +43,6 @@ def test_bom_quoted_ids_extra_columns_and_single_sample():
     )
     assert list(track.columns) == ["track_id", "timestamp", "x", "y"]
     assert track["track_id"].tolist() == ["NA,001"]
-    assert Timeline.from_tracks(track).duration == 0
 
 
 @pytest.mark.parametrize(

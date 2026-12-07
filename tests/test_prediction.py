@@ -1,6 +1,5 @@
 import json
 from io import BytesIO
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -12,9 +11,8 @@ from algorithms.estimation import alpha_beta, compare_estimators, estimate_kalma
 from algorithms.prediction import predict_state, prediction_endpoint_error
 from data.csv_import import load_csv_trajectory
 from data.generators import generate_track
+from tests.helpers import APP, widget
 from visualization.trajectory_plot import trajectory_figure
-
-APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
 def state_track(dated=False):
@@ -125,6 +123,26 @@ def test_endpoint_scoring_interpolates_truth_only_within_its_interval(dated):
     assert_frame_equal(truth, before)
 
 
+def test_datetime_prediction_and_truth_error_use_sub_microsecond_elapsed_time():
+    start = pd.Timestamp("2026-01-01T00:00:00.000000123Z")
+    reference = pd.Timestamp("2026-01-01T00:00:00.000000523Z")
+    assert isinstance(reference, pd.Timestamp)
+    states = state_track().iloc[[0]].assign(timestamp=start, x=0, y=0, vx=1e6, vy=0.0)
+    output = predict_state(
+        states, estimator="Kalman CV", reference_time=reference, horizon=1e-6
+    ).tracks
+    assert output is not None
+    assert output["x"].iloc[0] == pytest.approx(0.4)
+    truth = state_track().assign(
+        timestamp=pd.to_datetime(
+            ["2026-01-01T00:00:00.000000123Z", "2026-01-01T00:00:00.000002123Z"]
+        ),
+        x_true=[0, 2],
+        y_true=[0, 0],
+    )
+    assert prediction_endpoint_error(output, truth) == pytest.approx(0, abs=1e-12)
+
+
 @pytest.mark.parametrize("horizon", [0, -1, np.nan, np.inf, True])
 def test_invalid_horizon(horizon):
     with pytest.raises(ValueError, match="horizon"):
@@ -175,10 +193,6 @@ def test_csv_without_truth_and_prediction_plot_integration():
         prediction=prediction,
     ).to_plotly_json()
     assert "Prediction" not in [trace["name"] for trace in comparison["data"]]
-
-
-def widget(elements, label):
-    return next(element for element in elements if element.label == label)
 
 
 def prediction_trace(app):

@@ -39,17 +39,10 @@ class LifecycleEvent:
 
 
 class LifecycleManager:
-    """Apply already-decided matches once per scan, including empty scans.
+    """Advance one scan from its assignments and unassigned measurements.
 
-    Each update advances a zero-based scan index, not a physical-time clock. The
-    caller supplies track -> observation IDs and unmatched observation IDs; omitted
-    active tracks miss. No coordinates, truth labels, prediction or association are
-    consumed here. Event scan indices can later be joined to the caller's timeline.
-
-    IDs use increasing numeric suffixes (track-1, track-2, ...) for this manager's
-    lifetime. Existing tracks update in creation order, followed by new tracks in
-    sorted observation-ID order. Deleted records remain frozen in history. Returned
-    records/events are immutable snapshots; a fresh manager represents a new run.
+    Existing records update in creation order. New identities follow sorted
+    observation IDs, and deleted records remain in history.
     """
 
     def __init__(self, *, confirmation_hits: int = 3, max_misses: int = 5) -> None:

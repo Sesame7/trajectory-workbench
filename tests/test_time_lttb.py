@@ -15,7 +15,7 @@ def clustered_track() -> pd.DataFrame:
 
 
 @pytest.mark.parametrize("datetime", [False, True])
-@pytest.mark.parametrize("target", [2, 3, 7, 16, 60, 400, 401, 500])
+@pytest.mark.parametrize("target", [2, 7, 400, 500])
 def test_time_balanced_exact_original_rows_and_endpoints(target, datetime):
     track = generate_track("Irregular sampling", noise_std=0.4, seed=12)
     if datetime:

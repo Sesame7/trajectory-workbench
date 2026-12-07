@@ -6,9 +6,10 @@ from algorithms.association import ASSOCIATION_METHODS
 from core.playback import format_timestamp
 from core.tracking_diagnostics import DiagnosticValue, TrackingDiagnostics
 from core.tracking_view import TrackerView
-from data.measurement_csv import MeasurementCSV
+from data.csv_import import MeasurementCSV
 from data.multi_target import MultiTargetScenario
 from data.tracking_evaluation import evaluate_tracker
+from ui.results import metric_grid
 
 COMPLETE_TRACKER_MODES = {
     "Complete tracker — Greedy": ASSOCIATION_METHODS[0],
@@ -39,18 +40,10 @@ def tracking_details(
     values = {**view.metrics, **truth_metrics}
     st.caption(
         f"Scan timestamp: {format_timestamp(view.timestamp)} · "
-        "State/association metrics: current scan · Created/deleted: through this scan."
+        "Created/deleted totals through this scan"
     )
-    with st.container(key="metrics", gap="xsmall"):
-        st.subheader("Metrics")
-        items = list(values.items())
-        for offset in range(0, len(items), 6):
-            group = items[offset : offset + 6]
-            for column, (label, value) in zip(
-                st.columns(len(group), gap="xsmall"), group, strict=True
-            ):
-                column.metric(label, f"{value:.2f}" if isinstance(value, float) else value)
-    st.caption("Active tracker-generated tracks · XY: m · velocity: m/s")
+    metric_grid(values)
+    st.caption("Active tracks · XY in m · Velocity in m/s")
     st.dataframe(
         view.active[["track_id", "state", "x", "y", "vx", "vy", "measurement_id", "update_kind"]],
         hide_index=True,
@@ -58,9 +51,9 @@ def tracking_details(
     )
     events, data, diagnostics = st.tabs(["Events", "Data", "Diagnostics"])
     with events:
-        st.caption("Lifecycle events through this scan · ordered by scan and transition.")
+        st.caption("Lifecycle events through this scan")
         st.dataframe(view.events, hide_index=True, width="stretch")
-        st.caption("Current matched pairs · pre-update association distance: m")
+        st.caption("Current matches · Pre-update distance in metres")
         st.dataframe(view.matches, hide_index=True, width="stretch")
     with data:
         with st.container(gap="xsmall"):
@@ -82,20 +75,17 @@ def tracking_details(
                         on_click="ignore",
                         width="stretch",
                     )
-        st.caption("Anonymous measurements · no truth or clutter labels enter the tracker.")
+        st.caption("Measurements at this scan")
         st.dataframe(view.measurements, hide_index=True, width="stretch")
-        st.caption("Unmatched measurements · each initializes a new Tentative track this scan.")
+        st.caption("Unmatched measurements that started Tentative tracks")
         st.dataframe(view.unmatched_measurements, hide_index=True, width="stretch")
     with diagnostics:
         _full_run_details(full_run)
         with st.expander("Selected scan details"):
             if evaluation is not None:
                 st.caption(
-                    "Evaluation only: identities are fixed by birth observations. Births are not "
-                    "associations; clutter-born tracks cannot score correct matches. "
-                    "Incorrect includes clutter assignments. "
-                    "Confirmed RMSE excludes unanchored tracks; duplicate tracks "
-                    "may share a truth identity."
+                    "Evaluation uses the target assigned at track creation. Clutter assignments "
+                    "count as incorrect. Position RMSE covers confirmed tracks with a truth ID."
                 )
                 st.dataframe(evaluation.events, hide_index=True, width="stretch")
                 st.caption("Birth identity mapping · evaluation only")
@@ -107,10 +97,7 @@ def tracking_details(
                     evaluation.metadata["confirmed_errors"], hide_index=True, width="stretch"
                 )
             else:
-                st.caption(
-                    "Truth evaluation unavailable for external CSV. Source metadata, including any "
-                    "truth/clutter columns, is not used for tracking or evaluation."
-                )
+                st.caption("Truth evaluation is available for synthetic data.")
             st.caption(
                 "State history through this scan · deleted rows retained; covariance: x,y,vx,vy"
             )

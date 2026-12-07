@@ -1,6 +1,7 @@
-"""Read local CSV bytes into the common trajectory schema, without changing the source."""
+"""Read trajectory and multi-target measurement CSV files."""
 
 import csv
+from dataclasses import dataclass
 from io import StringIO
 
 import numpy as np
@@ -9,8 +10,16 @@ import pandas as pd
 from core.track import REQUIRED_COLUMNS, validate_track
 
 
-def read_csv_rows(
-    content: bytes, required_columns: tuple[str, ...], *, row_name: str = "trajectory"
+@dataclass(frozen=True)
+class MeasurementCSV:
+    source: pd.DataFrame
+    measurements: pd.DataFrame
+    timestamps: pd.Series
+    summary: dict[str, int | float | str]
+
+
+def _read_csv_rows(
+    content: bytes, required_columns: tuple[str, ...], *, row_name: str
 ) -> pd.DataFrame:
     """Read UTF-8 fields as strings, checking headers/row widths before pandas inference."""
     try:
@@ -37,7 +46,7 @@ def read_csv_rows(
     return pd.DataFrame(records, columns=header)
 
 
-def parse_csv_timestamps(stamps: pd.Series) -> pd.Series:
+def _parse_timestamps(stamps: pd.Series) -> pd.Series:
     """Parse one timestamp mode; datetimes and naive datetimes normalize to UTC."""
     stamps = stamps.str.strip()
     numeric = pd.to_numeric(stamps, errors="coerce")
@@ -61,27 +70,27 @@ def parse_csv_timestamps(stamps: pd.Series) -> pd.Series:
     return datetimes
 
 
-def load_csv_trajectory(content: bytes) -> pd.DataFrame:
-    """Validate every track in a UTF-8, comma-separated CSV; preserve input row order.
-
-    Only the four core columns are imported. IDs stay strings (including leading
-    zeros). Numeric timestamps are seconds; datetimes are normalized to UTC, with
-    timezone-naive values interpreted as UTC. No sorting or repair is performed.
-    """
-    track = read_csv_rows(content, REQUIRED_COLUMNS).loc[:, list(REQUIRED_COLUMNS)].copy()
-    if track["track_id"].str.strip().eq("").any():
-        raise ValueError("Every CSV row must have a non-empty track_id.")
+def _parse_coordinates(frame: pd.DataFrame) -> None:
     for column in ("x", "y"):
-        values = pd.to_numeric(track[column], errors="coerce")
-        assert isinstance(values, pd.Series)  # Unique CSV columns retain their row index.
+        values = pd.to_numeric(frame[column], errors="coerce")
+        assert isinstance(values, pd.Series)
         values = values.astype(float)
         if not np.isfinite(values.to_numpy()).all():
             raise ValueError(f"Column '{column}' must contain finite numeric coordinates (metres).")
-        track[column] = values
+        frame[column] = values
+
+
+def load_csv_trajectory(content: bytes) -> pd.DataFrame:
+    """Import core trajectory fields in file order, with text IDs and UTC datetimes."""
+    source = _read_csv_rows(content, REQUIRED_COLUMNS, row_name="trajectory")
+    track = source.loc[:, list(REQUIRED_COLUMNS)].copy()
+    if track["track_id"].str.strip().eq("").any():
+        raise ValueError("Every CSV row must have a non-empty track_id.")
+    _parse_coordinates(track)
 
     stamps = track["timestamp"]
     assert isinstance(stamps, pd.Series)
-    track["timestamp"] = parse_csv_timestamps(stamps)
+    track["timestamp"] = _parse_timestamps(stamps)
 
     for track_id, group in track.groupby("track_id", sort=False):
         try:
@@ -92,3 +101,51 @@ def load_csv_trajectory(content: bytes) -> pd.DataFrame:
                 "in file order, with no duplicates."
             ) from exc
     return track
+
+
+def load_measurement_csv(content: bytes) -> MeasurementCSV:
+    """Group equal timestamps into scans and keep source metadata separate."""
+    source = _read_csv_rows(content, ("timestamp", "x", "y"), row_name="measurement")
+    measurements = source.loc[:, ["timestamp", "x", "y"]].copy()
+    supplied = "measurement_id" in source
+    if supplied:
+        ids = source["measurement_id"]
+        assert isinstance(ids, pd.Series)
+        if ids.str.strip().eq("").any():
+            raise ValueError("Every supplied measurement_id must be non-empty.")
+        if ids.duplicated().any():
+            raise ValueError("Supplied measurement_id values must be unique across the whole file.")
+        measurements["measurement_id"] = ids
+    else:
+        measurements["measurement_id"] = [f"m{index:06d}" for index in range(1, len(source) + 1)]
+    _parse_coordinates(measurements)
+    raw_times = measurements["timestamp"]
+    assert isinstance(raw_times, pd.Series)
+    stamps = _parse_timestamps(raw_times)
+    if not stamps.is_monotonic_increasing:
+        raise ValueError("Scan timestamp groups must be strictly increasing in source row order.")
+    measurements["timestamp"] = stamps
+    timestamps = stamps.drop_duplicates().reset_index(drop=True)
+    schedule = pd.DataFrame({"track_id": "scans", "timestamp": timestamps, "x": 0.0, "y": 0.0})
+    try:
+        seconds = validate_track(schedule)
+    except (ValueError, OverflowError) as exc:
+        raise ValueError(
+            "Scan timestamps must have usable, strictly increasing elapsed times."
+        ) from exc
+    counts = stamps.value_counts(sort=False)
+    dated = pd.api.types.is_datetime64_any_dtype(stamps)
+    return MeasurementCSV(
+        source=source,
+        measurements=measurements.loc[:, ["timestamp", "measurement_id", "x", "y"]],
+        timestamps=timestamps,
+        summary={
+            "Measurements": len(measurements),
+            "Scans": len(timestamps),
+            "Duration (s)": float(seconds[-1]),
+            "Mean measurements/scan": float(counts.mean()),
+            "Max measurements/scan": int(counts.max()),
+            "Timestamp type": "UTC datetime" if dated else "Numeric seconds",
+            "Measurement IDs": "Supplied" if supplied else "Generated",
+        },
+    )

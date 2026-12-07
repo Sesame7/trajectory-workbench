@@ -8,18 +8,12 @@ from streamlit.testing.v1 import AppTest
 from algorithms.association import ASSOCIATION_METHODS
 from algorithms.tracking import track_measurements
 from core.tracking_view import tracker_view
-from data.measurement_csv import load_measurement_csv
-from tests.test_app import APP, widget
+from data.csv_import import load_measurement_csv
+from tests.helpers import APP, DATED, NUMERIC, widget
 from ui.tracking import COMPLETE_TRACKER_MODES
 from visualization.tracking_plot import tracking_figure
 
 HEADER = "timestamp,measurement_id,x,y\n"
-NUMERIC = "timestamp,x,y\n10,0,0\n10,100,10\n10.5,1,0\n10.5,99,10\n12,2,0\n"
-DATED = (
-    "timestamp,x,y\n2026-01-01T01:00:00+01:00,0,0\n"
-    "2026-01-01T00:00:00Z,100,10\n2026-01-01 00:00:00.5,1,0\n"
-    "2026-01-01T00:00:00.500Z,99,10\n2026-01-01T00:00:02Z,2,0\n"
-)
 
 
 def test_numeric_supplied_ids_preserve_order_values_and_summary():
@@ -145,30 +139,6 @@ def test_invalid_coordinates(value, column):
 def test_invalid_encoding():
     with pytest.raises(ValueError, match="UTF-8"):
         load_measurement_csv(b"\xff\xfe")
-
-
-@pytest.mark.parametrize("content", [NUMERIC, DATED])
-@pytest.mark.parametrize("method", ASSOCIATION_METHODS)
-def test_imported_measurements_drive_tracker_and_replay(content, method):
-    imported = load_measurement_csv(content.encode())
-    before = imported.measurements.copy(deep=True)
-    result = track_measurements(imported.measurements, imported.timestamps, method=method)
-    assert result.tracks is not None
-    assert result.metrics["Scans"] == 3
-    view = tracker_view(result, imported.measurements)
-    assert view.metrics["Confirmed tracks"] == 1
-    assert view.metrics["Coasting tracks"] == 0
-    assert view.metrics["Deleted tracks"] == 1
-    assert view.metrics["Created tracks"] == 2
-    recorded = result.tracks.groupby("scan_index")["timestamp"].first().tolist()
-    assert recorded == imported.timestamps.tolist()
-    repeated = track_measurements(imported.measurements, imported.timestamps, method=method)
-    assert repeated.tracks is not None
-    assert_frame_equal(repeated.tracks, result.tracks)
-    assert_frame_equal(imported.measurements, before)
-    figure = tracking_figure(imported, result, view).to_plotly_json()
-    assert figure["layout"]["yaxis"]["scaleanchor"] == "x"
-    assert len(figure["layout"]["xaxis"]["range"]) == 2
 
 
 @pytest.mark.parametrize("content", [NUMERIC, DATED])

@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -12,6 +11,7 @@ from algorithms.estimation import alpha_beta, estimate_kalman_cv, kalman_ca
 from algorithms.prediction import predict_state, prediction_endpoint_error
 from core.playback import Timeline
 from data.generators import generate_missed_detections
+from tests.helpers import APP, widget
 from visualization.trajectory_plot import trajectory_figure
 
 METHODS = {"Alpha-Beta": alpha_beta, "Kalman CV": estimate_kalman_cv, "Kalman CA": kalman_ca}
@@ -200,14 +200,8 @@ def test_plot_and_timeline_reveal_coasting_and_reacquisition_without_future_mark
         assert plot["layout"]["yaxis"]["scaleanchor"] == "x"
 
 
-def widget(elements, label):
-    return next(element for element in elements if element.label == label)
-
-
 def test_ui_coasting_playback_and_invalid_gap():
-    app = AppTest.from_file(
-        str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30
-    ).run()
+    app = AppTest.from_file(str(APP), default_timeout=30).run()
     widget(app.selectbox, "Synthetic dataset").select("Missed detections").run()
     assert widget(app.selectbox, "Function").value == "State estimation"
     assert not any(c.label in {"Compare estimators", "Show prediction"} for c in app.checkbox)

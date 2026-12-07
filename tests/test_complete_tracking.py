@@ -11,8 +11,7 @@ from algorithms.tracking import track_measurements
 from core.tracking_view import tracker_view
 from data.multi_target import generate_multi_target
 from data.tracking_evaluation import evaluate_tracker
-from tests.test_app import APP, widget
-from tests.test_tracking import stream
+from tests.helpers import APP, stream, widget
 from ui.tracking import COMPLETE_TRACKER_MODES
 from visualization.tracking_plot import tracking_figure
 
@@ -81,7 +80,7 @@ def test_seek_and_replay_are_identical_and_do_not_modify_results(replay):
     held = tracker_view(result, measurements, 4.9)
     assert held.timestamp == 4
     assert_frame_equal(held.active, baseline.active)
-    with pytest.raises(ValueError, match="No tracker scan"):
+    with pytest.raises(ValueError, match="No scan available"):
         tracker_view(result, measurements, -1)
 
 
@@ -123,6 +122,7 @@ def evaluation_case():
         [(float(t), "A", 3.0, 4.0) for t in range(4)],
         columns=["timestamp", "target_id", "x_true", "y_true"],
     )
+    labels["truth_target_id"] = labels["truth_target_id"].astype("string")
     return measurements, track_measurements(measurements, times), labels, truth
 
 

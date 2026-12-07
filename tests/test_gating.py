@@ -6,9 +6,10 @@ import pytest
 from pandas.testing import assert_frame_equal
 from streamlit.testing.v1 import AppTest
 
-from algorithms.gating import euclidean_gate, predict_gate_timeline, scan_timestamp
+from algorithms.gating import euclidean_gate, predict_gate_timeline
+from core.playback import scan_timestamp
 from data.multi_target import MULTI_TARGET_DATASET, generate_multi_target
-from tests.test_app import APP, widget
+from tests.helpers import APP, widget
 from visualization.gating_plot import gating_figure
 
 
@@ -212,7 +213,7 @@ def test_current_scan_plot_no_old_gates_or_measurements(demo):
     scenario, result = demo
     assert result.events is not None and result.tracks is not None
     for time in [0.0, 30.1, 60.0]:
-        stamp = scan_timestamp(result, time)
+        stamp = scan_timestamp(result.tracks, time)
         assert stamp == np.floor(time * 2) / 2
         fig = gating_figure(scenario, result, stamp).to_plotly_json()
         assert len(fig["layout"]["shapes"]) == 3
@@ -233,7 +234,7 @@ def test_current_scan_plot_no_old_gates_or_measurements(demo):
     crossing = result.events.loc[result.events.timestamp == 30]
     assert crossing.groupby("measurement_id").size().max() >= 2
     assert crossing.groupby("track_id").size().max() >= 2
-    assert scan_timestamp(result, None) == 60
+    assert scan_timestamp(result.tracks, None) == 60
     # Changing evaluator labels affects only styling, never the computed candidates.
     relabeled = replace(
         scenario, labels=scenario.labels.assign(is_clutter=False, truth_target_id="hidden")

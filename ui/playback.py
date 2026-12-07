@@ -6,13 +6,12 @@ import pandas as pd
 import streamlit as st
 from shapely.geometry import Polygon
 
-from algorithms.gating import scan_timestamp
 from algorithms.prediction import predict_state, prediction_endpoint_error
-from core.playback import PlaybackState, Timeline, format_timestamp, history_until
+from core.playback import PlaybackState, Timeline, format_timestamp, history_until, scan_timestamp
 from core.result import AlgorithmResult
 from core.tracking_diagnostics import tracking_diagnostics
 from core.tracking_view import tracker_view
-from data.measurement_csv import MeasurementCSV
+from data.csv_import import MeasurementCSV
 from data.multi_target import MultiTargetScenario
 from data.tracking_export import build_tracker_exports
 from ui.gating import gating_details
@@ -33,14 +32,13 @@ def trajectory_view(
     prediction_horizon: float | None = None,
     truth: pd.DataFrame | None = None,
     multi_target: MultiTargetScenario | MeasurementCSV | None = None,
-    key: str = "trajectory",
+    complete_tracker: bool = False,
 ) -> None:
     """Render the plot and its controls without recomputing algorithms during playback."""
     source = track if track is not None else result.tracks if result is not None else None
-    coasting = result is not None and result.metadata.get("coasting", False)
+    coasting = truth is not None and result is not None
     if truth is not None:
         source = truth
-    complete_tracker = result is not None and result.metadata.get("complete_tracker", False)
     exports = None
     full_run = None
     if complete_tracker and result is not None and multi_target is not None:
@@ -57,10 +55,10 @@ def trajectory_view(
             import_summary=multi_target.summary if imported else None,
         )
     timeline = Timeline.from_tracks(source) if source is not None and not source.empty else None
-    state_key, mode_key = f"{key}_clock", f"{key}_playback"
-    mode_state_key = f"{key}_mode"
-    slider_key, speed_key = f"{key}_time", f"{key}_speed"
-    revision_key = f"{key}_revision"
+    state_key, mode_key = "trajectory_clock", "trajectory_playback"
+    mode_state_key = "trajectory_mode"
+    slider_key, speed_key = "trajectory_time", "trajectory_speed"
+    revision_key = "trajectory_revision"
     # Streamlit can retain an instance of the old class after reloading source files.
     if st.session_state.get(revision_key) != revision or not isinstance(
         st.session_state.get(state_key), PlaybackState
@@ -117,8 +115,8 @@ def trajectory_view(
         scan_time = (
             view.timestamp
             if view is not None
-            else scan_timestamp(result, timestamp)
-            if multi_target is not None and result is not None
+            else scan_timestamp(result.tracks, timestamp)
+            if multi_target is not None and result is not None and result.tracks is not None
             else None
         )
         prediction = None
@@ -161,7 +159,7 @@ def trajectory_view(
             ),
             width="stretch",
             config={"scrollZoom": True, "displaylogo": False},
-            key=f"{key}_canvas",
+            key="trajectory_canvas",
         )
         if timeline is None:
             return
@@ -174,14 +172,14 @@ def trajectory_view(
                 controls[0].toggle("Playback", key=mode_key, on_change=change_mode)
                 controls[1].button(
                     "Pause" if clock.playing else "Play",
-                    key=f"{key}_play",
+                    key="trajectory_play",
                     on_click=toggle_play,
                     disabled=timeline.duration == 0,
                     width="stretch",
                 )
                 controls[2].button(
                     "Previous",
-                    key=f"{key}_previous",
+                    key="trajectory_previous",
                     on_click=step,
                     args=(-1,),
                     disabled=clock.position == 0,
@@ -189,7 +187,7 @@ def trajectory_view(
                 )
                 controls[3].button(
                     "Next",
-                    key=f"{key}_next",
+                    key="trajectory_next",
                     on_click=step,
                     args=(1,),
                     disabled=clock.position == timeline.duration,
@@ -205,7 +203,7 @@ def trajectory_view(
                 )
                 # A separate read-only slider follows the clock while playing. Timer
                 # updates must not be echoed back as user seeks by widget synchronization.
-                timeline_key = f"{key}_live_time" if clock.playing else slider_key
+                timeline_key = "trajectory_live_time" if clock.playing else slider_key
                 st.session_state[timeline_key] = min(timeline.duration, round(clock.position, 2))
                 st.slider(
                     "Timeline (elapsed seconds)",

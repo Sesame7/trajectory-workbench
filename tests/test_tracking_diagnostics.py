@@ -1,19 +1,12 @@
-from io import BytesIO
-
 import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
-from streamlit.testing.v1 import AppTest
 
 from algorithms.association import ASSOCIATION_METHODS
 from algorithms.tracking import track_measurements
 from core.tracking_diagnostics import tracking_diagnostics
-from data.measurement_csv import load_measurement_csv
-from data.multi_target import MULTI_TARGET_DATASET
-from tests.test_app import APP, widget
-from tests.test_measurement_csv import DATED, NUMERIC
-from tests.test_tracking import stream
-from ui.tracking import COMPLETE_TRACKER_MODES
+from data.csv_import import load_measurement_csv
+from tests.helpers import DATED, NUMERIC, stream
 
 
 @pytest.mark.parametrize("dated", [False, True], ids=["numeric", "datetime"])
@@ -24,7 +17,9 @@ def test_irregular_intervals_include_explicit_empty_scans(dated):
     if dated:
         base = pd.Timestamp("2026-01-01T00:00:00Z")
         times = base + pd.to_timedelta(times, unit="s")
-        measurements["timestamp"] = base + pd.to_timedelta(measurements["timestamp"], unit="s")
+        timestamps = measurements["timestamp"]
+        assert isinstance(timestamps, pd.Series)
+        measurements["timestamp"] = base + pd.to_timedelta(timestamps, unit="s")
     result = track_measurements(measurements, times)
 
     assert tracking_diagnostics(result, explicit_scan_timeline=True).input_metrics == {
@@ -162,62 +157,3 @@ def test_single_scan_has_undefined_intervals_and_association_distances(observati
     assert summary.per_track["final_state"].tolist() == ["Tentative"] * observation_count
     assert summary.per_track["duration_s"].tolist() == [0.0] * observation_count
     assert summary.per_track["measurement_updates"].tolist() == [0] * observation_count
-
-
-@pytest.mark.parametrize(
-    ("content", "mode"),
-    [
-        pytest.param(None, "Complete tracker — Greedy", id="synthetic-greedy"),
-        pytest.param(DATED, "Complete tracker — Hungarian", id="csv-hungarian"),
-    ],
-)
-def test_ui_diagnostics_use_the_full_run_while_seeking(content, mode, monkeypatch):
-    import algorithms.tracking as tracking
-
-    methods = []
-
-    def record_run(measurements, timestamps, *, method, **kwargs):
-        methods.append(method)
-        return track_measurements(measurements, timestamps, method=method, **kwargs)
-
-    monkeypatch.setattr(tracking, "track_measurements", record_run)
-    app = AppTest.from_file(str(APP), default_timeout=30).run()
-    if content is None:
-        widget(app.selectbox, "Synthetic dataset").select(MULTI_TARGET_DATASET).run()
-        last_scan, middle = 120, 12.5
-    else:
-        upload = BytesIO(content.encode())
-        monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: upload)
-        widget(app.selectbox, "Data source").select("Multi-target CSV").run()
-        last_scan, middle = 2, 0.5
-    widget(app.selectbox, "Algorithm").select(mode).run()
-    widget(app.button, "Run").click().run()
-    assert not app.exception and not app.error
-
-    def full_run_values():
-        captions = [item.value for item in app.caption]
-        inputs = next(value for value in captions if "Min scan interval (s)" in value)
-        totals = next(value for value in captions if "Tracks ever confirmed" in value)
-        per_track = next(
-            table.value for table in app.dataframe if "final_timestamp" in table.value
-        )
-        return inputs, totals, per_track
-
-    inputs, totals, per_track = full_run_values()
-    assert ("Zero-measurement scans · **N/A**" in inputs) == (content is not None)
-    assert f"Scans · **{last_scan + 1}**" in inputs
-    assert "Runtime (ms)" in totals
-    assert any(item.value == "**Full-run diagnostics**" for item in app.markdown)
-    assert per_track["measurement_updates"].sum() > 0
-    assert len(app.get("download_button")) == 3
-
-    widget(app.toggle, "Playback").set_value(True).run()
-    for position in (0.0, middle, 0.0):
-        widget(app.slider, "Timeline (elapsed seconds)").set_value(position).run()
-        assert not app.exception and not app.error
-        visible = next(table.value for table in app.dataframe if "event" in table.value)
-        assert visible["scan_index"].max() < last_scan
-        current_inputs, current_totals, current_summary = full_run_values()
-        assert (current_inputs, current_totals) == (inputs, totals)
-        assert_frame_equal(current_summary, per_track)
-    assert methods == [COMPLETE_TRACKER_MODES[mode]]

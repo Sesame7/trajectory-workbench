@@ -7,7 +7,12 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
-from algorithms.gating import MEASUREMENT_COLUMNS, PAIR_COLUMNS
+from algorithms.gating import (
+    MEASUREMENT_COLUMNS,
+    PAIR_COLUMNS,
+    scan_coordinates,
+    validate_scan_timestamps,
+)
 from core.result import AlgorithmResult
 
 ASSOCIATION_METHODS = ("Greedy Nearest Neighbor", "Hungarian / Global Nearest Neighbor")
@@ -50,27 +55,18 @@ def associate_scan(
         raise ValueError("Association accepts predicted state columns only, without truth labels.")
     if set(measurements.columns) != set(MEASUREMENT_COLUMNS):
         raise ValueError("Association accepts anonymous measurement columns only.")
+    if not candidates.columns.is_unique:
+        raise ValueError("Candidate columns must be unique.")
     if set(candidates.columns) != set(PAIR_COLUMNS):
         raise ValueError("Association accepts gating pair columns only.")
     for frame, identity in ((predicted, "track_id"), (measurements, "measurement_id")):
-        if not frame.columns.is_unique:
-            raise ValueError("Scan columns and non-null IDs must be unique.")
+        scan_coordinates(frame, identity)
         ids = frame[identity]
-        assert isinstance(ids, pd.Series)  # Unique columns make this a single Series.
-        if ids.isna().any() or ids.duplicated().any():
-            raise ValueError("Scan columns and non-null IDs must be unique.")
+        assert isinstance(ids, pd.Series)
         if not ids.map(lambda value: isinstance(value, str)).all():
             raise ValueError("Association IDs must be strings.")
-        if not np.isfinite(frame[["x", "y"]].to_numpy(float)).all():
-            raise ValueError("Association coordinates must be finite.")
-    stamps = pd.concat([predicted.timestamp, measurements.timestamp, candidates.timestamp])
-    assert isinstance(stamps, pd.Series)
-    if stamps.isna().to_numpy().any() or len(stamps.drop_duplicates()) > 1:
-        raise ValueError("Association inputs must belong to one scan timestamp.")
-    if (
-        not candidates.columns.is_unique
-        or candidates.duplicated(["track_id", "measurement_id"]).any()
-    ):
+    validate_scan_timestamps(predicted, measurements, candidates)
+    if candidates.duplicated(["track_id", "measurement_id"]).any():
         raise ValueError("Candidate pairs must be unique.")
     if (
         not candidates.track_id.isin(predicted.track_id).all()
@@ -144,11 +140,7 @@ def associate_timeline(
     *,
     method: str,
 ) -> AlgorithmResult:
-    """Attach scan decisions to existing predictions/gates without mutating either.
-
-    Gating events remain intact for the Phase 3A view. Association never feeds back
-    into the supplied priors or prediction timeline in this phase.
-    """
+    """Attach per-scan association decisions to the fixed-prior timeline."""
     started = perf_counter()
     if gated.tracks is None or gated.events is None or gated.tracks.empty:
         raise ValueError("Association requires a predicted/gated scan timeline.")

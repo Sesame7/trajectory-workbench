@@ -8,12 +8,10 @@ from streamlit.testing.v1 import AppTest
 
 from algorithms.association import ASSOCIATION_METHODS
 from algorithms.tracking import track_measurements
-from data.measurement_csv import load_measurement_csv
+from data.csv_import import load_measurement_csv
 from data.multi_target import MULTI_TARGET_DATASET
 from data.tracking_export import build_tracker_exports
-from tests.test_app import APP, widget
-from tests.test_measurement_csv import DATED, NUMERIC
-from tests.test_tracking import stream
+from tests.helpers import APP, DATED, NUMERIC, stream, widget
 from ui.tracking import COMPLETE_TRACKER_MODES
 
 SCHEMAS = {
@@ -161,7 +159,7 @@ def test_empty_match_table_has_headers_even_with_no_events_or_only_creation(obse
     ],
 )
 @pytest.mark.parametrize("mode", COMPLETE_TRACKER_MODES)
-def test_ui_downloads_cover_finished_run_even_when_seeking(content, mode, monkeypatch):
+def test_ui_diagnostics_and_downloads_cover_the_full_run(content, mode, monkeypatch):
     registered: dict[str, bytes] = {}
     download_button = st.download_button
 
@@ -192,6 +190,13 @@ def test_ui_downloads_cover_finished_run_even_when_seeking(content, mode, monkey
     assert states["scan_index"].min() == 0
     assert states["scan_index"].max() == last_scan
     assert read_csv(full["associations.csv"])["scan_index"].max() > 0
+    summary = next(table.value for table in app.dataframe if "final_timestamp" in table.value)
+    totals = next(item.value for item in app.caption if "Tracks ever confirmed" in item.value)
+    inputs = next(item.value for item in app.caption if "Min scan interval (s)" in item.value)
+    assert ("Zero-measurement scans · **N/A**" in inputs) == (content is not None)
+    assert f"Scans · **{last_scan + 1}**" in inputs
+    assert "Runtime (ms)" in totals
+    assert summary["measurement_updates"].sum() > 0
 
     widget(app.toggle, "Playback").set_value(True).run()
     for position in (middle, 0.0):
@@ -201,6 +206,11 @@ def test_ui_downloads_cover_finished_run_even_when_seeking(content, mode, monkey
         visible_events = next(table.value for table in app.dataframe if "event" in table.value)
         assert visible_events["scan_index"].max() < last_scan
         assert registered == full
+        assert_frame_equal(
+            next(table.value for table in app.dataframe if "final_timestamp" in table.value),
+            summary,
+        )
+        assert {inputs, totals}.issubset(item.value for item in app.caption)
 
     registered.clear()
     widget(app.number_input, "Gate radius (m)").set_value(9.0).run()

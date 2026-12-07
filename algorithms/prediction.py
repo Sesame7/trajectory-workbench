@@ -7,7 +7,7 @@ import pandas as pd
 
 from core.playback import Timestamp, history_until
 from core.result import AlgorithmResult
-from core.track import validate_track
+from core.track import elapsed_seconds, validate_track
 
 
 def predict_state(
@@ -31,17 +31,13 @@ def predict_state(
         raise ValueError("Prediction horizon must be finite and positive (seconds).")
     if states.empty:
         raise ValueError("Prediction requires at least one estimated state.")
-    dated = pd.api.types.is_datetime64_any_dtype(states["timestamp"])
+    if not states.columns.is_unique or "timestamp" not in states:
+        raise ValueError("Prediction requires one timestamp column.")
+    timestamps = states["timestamp"]
+    assert isinstance(timestamps, pd.Series)
+    dated = pd.api.types.is_datetime64_any_dtype(timestamps)
     if reference_time is None:
-        if dated:
-            last_time = pd.Timestamp(states["timestamp"].iloc[-1])
-            if not isinstance(last_time, pd.Timestamp):
-                raise ValueError(
-                    "Prediction reference and state timestamps must use the same time type."
-                )
-            reference_time = last_time
-        else:
-            reference_time = float(states["timestamp"].iloc[-1])
+        reference_time = timestamps.iloc[-1] if dated else float(timestamps.iloc[-1])
     if dated != isinstance(reference_time, pd.Timestamp):
         raise ValueError("Prediction reference and state timestamps must use the same time type.")
     if bool(pd.isna(reference_time)) or (
@@ -67,10 +63,8 @@ def predict_state(
     if not np.isfinite(state).all():
         raise ValueError("Prediction state values must be finite numbers.")
     sample_time = history["timestamp"].iloc[-1]
-    if isinstance(reference_time, pd.Timestamp):
-        lag = (reference_time - pd.Timestamp(sample_time)).total_seconds()
-    else:
-        lag = float(reference_time) - float(sample_time)
+    origin = sample_time if isinstance(sample_time, pd.Timestamp) else float(sample_time)
+    lag = float(elapsed_seconds(pd.Series([reference_time]), origin)[0])
     offsets = np.linspace(0.0, horizon, 51)
     elapsed = (lag + offsets)[:, None]
     acceleration = state[4:6] if estimator == "Kalman CA" else np.zeros(2)
@@ -108,8 +102,6 @@ def predict_state(
             "model": "Constant acceleration" if estimator == "Kalman CA" else "Constant velocity",
             "state_timestamp": sample_time,
             "reference_timestamp": reference_time,
-            "causality": "Latest state at/before reference; propagate across fractional intervals. "
-            "No future measurements, state interpolation, truth input or covariance forecast.",
         },
     )
 
@@ -134,11 +126,9 @@ def prediction_endpoint_error(prediction: pd.DataFrame, truth: pd.DataFrame | No
     endpoint = prediction["timestamp"].iloc[-1]
     if endpoint < truth["timestamp"].iloc[0] or endpoint > truth["timestamp"].iloc[-1]:
         return None
-    elapsed = (
-        (pd.Timestamp(endpoint) - pd.Timestamp(truth["timestamp"].iloc[0])).total_seconds()
-        if dated
-        else float(endpoint) - float(truth["timestamp"].iloc[0])
-    )
+    start = truth["timestamp"].iloc[0]
+    origin = start if isinstance(start, pd.Timestamp) else float(start)
+    elapsed = float(elapsed_seconds(pd.Series([endpoint]), origin)[0])
     xy = truth[["x_true", "y_true"]].to_numpy(float)
     if not np.isfinite(xy).all():
         raise ValueError("Ground-truth coordinates must be finite.")

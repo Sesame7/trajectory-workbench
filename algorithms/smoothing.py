@@ -7,15 +7,17 @@ import pandas as pd
 from scipy.signal import savgol_filter
 
 from core.result import AlgorithmResult
-from core.statistics import trajectory_statistics
-from core.track import REQUIRED_COLUMNS, validate_track
+from core.track import REQUIRED_COLUMNS, path_length, validate_track
 
 
 def _validate_window(track: pd.DataFrame, window_size: int) -> None:
     validate_track(track)
-    if isinstance(window_size, bool) or not isinstance(window_size, Integral):
-        raise ValueError("Window size must be a positive odd integer (samples).")
-    if window_size < 1 or window_size % 2 == 0:
+    if (
+        isinstance(window_size, bool)
+        or not isinstance(window_size, Integral)
+        or window_size < 1
+        or window_size % 2 == 0
+    ):
         raise ValueError("Window size must be a positive odd integer (samples).")
     if window_size > len(track):
         raise ValueError(f"Window size must not exceed the track's {len(track)} points.")
@@ -28,24 +30,19 @@ def _result(track: pd.DataFrame, xy: np.ndarray, method: str, window_size: int) 
     output = track.loc[:, list(REQUIRED_COLUMNS)].copy()
     output["x"], output["y"] = xy[:, 0], xy[:, 1]
     validate_track(output)
-    before, after = trajectory_statistics(track), trajectory_statistics(output)
     return AlgorithmResult(
         tracks=output,
         metrics={
             "Input points": len(track),
             "Output points": len(output),
-            "Path length before (m)": before.path_length,
-            "Path length after (m)": after.path_length,
+            "Path length before (m)": path_length(track),
+            "Path length after (m)": path_length(output),
             "Mean displacement (m)": float(np.linalg.norm(xy - original, axis=1).mean()),
         },
         metadata={
             "method": method,
             "window_size": int(window_size),
-            "endpoints": "Original first/last XY restored after smoothing.",
-            "timestamps": "All timestamps, track IDs and row order are unchanged.",
-            "sampling": "Centered offline smoothing by sample index, not elapsed time; "
-            "irregular timestamps are accepted without resampling or time weighting.",
-            "fields": "Only track_id, timestamp, x, y; optional derived fields are omitted.",
+            "sampling": "Centered windows by sample index, with original endpoints.",
         },
     )
 

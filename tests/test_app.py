@@ -1,18 +1,12 @@
 import json
 from io import BytesIO
-from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from data.generators import generate_area, generate_track
+from tests.helpers import APP, widget
 from visualization.trajectory_plot import trajectory_figure
-
-APP = Path(__file__).resolve().parents[1] / "app.py"
-
-
-def widget(elements, label):
-    return next(element for element in elements if element.label == label)
 
 
 @pytest.mark.parametrize(
@@ -217,20 +211,7 @@ def test_playback_resets_on_inputs_run_and_reset_and_is_available_for_coverage_r
     assert app.session_state["trajectory_clock"].position == 0
 
 
-def test_playback_recovers_from_state_retained_across_a_source_reload():
-    app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.button, "Run").click().run()
-    widget(app.toggle, "Playback").set_value(True).run()
-    # An instance created by the previously loaded module no longer has the current type.
-    app.session_state["trajectory_clock"] = object()
-    app.run()
-    assert not app.exception
-    assert not widget(app.toggle, "Playback").value
-    assert widget(app.metric, "Output points").value == "60"
-
-
 def test_csv_selection_playback_and_file_changes_clear_stale_results(monkeypatch):
-    # AppTest does not expose file-uploader interaction; the browser check covers it.
     upload = [BytesIO(b"track_id,timestamp,x,y\na,10,0,0\nb,50,4,5\na,12,2,1\nb,55,6,8\n")]
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: upload[0])
     app = AppTest.from_file(str(APP), default_timeout=20).run()

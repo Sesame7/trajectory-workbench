@@ -7,7 +7,7 @@ from typing import Literal
 
 import pandas as pd
 
-from core.track import validate_track
+from core.track import elapsed_seconds, validate_track
 
 type Timestamp = float | pd.Timestamp
 
@@ -30,13 +30,9 @@ class Timeline:
         stamps = tracks["timestamp"]
         assert isinstance(stamps, pd.Series)
         stamps = stamps.drop_duplicates().sort_values()
-        if pd.api.types.is_datetime64_any_dtype(stamps):
-            origin = pd.Timestamp(stamps.iloc[0])
-            assert isinstance(origin, pd.Timestamp)  # validate_track already rejects NaT.
-            seconds = (stamps - origin).dt.total_seconds()
-        else:
-            origin = float(stamps.iloc[0])
-            seconds = stamps - origin
+        first = stamps.iloc[0]
+        origin = first if isinstance(first, pd.Timestamp) else float(first)
+        seconds = elapsed_seconds(stamps, origin)
         return cls(origin, tuple(float(value) for value in seconds))
 
     @property
@@ -65,6 +61,17 @@ class Timeline:
 def history_until(tracks: pd.DataFrame, timestamp: Timestamp) -> pd.DataFrame:
     """Include only recorded samples at/before a shared absolute timestamp; no interpolation."""
     return tracks.loc[tracks["timestamp"] <= timestamp].copy()
+
+
+def scan_timestamp(scans: pd.DataFrame, current_time: Timestamp | None) -> Timestamp:
+    """Hold the latest recorded scan at or before the selected time."""
+    stamps = scans["timestamp"]
+    assert isinstance(stamps, pd.Series)
+    available = stamps if current_time is None else stamps.loc[stamps <= current_time]
+    if available.empty:
+        raise ValueError("No scan available at this time.")
+    value = available.iloc[-1]
+    return value if isinstance(value, pd.Timestamp) else float(value)
 
 
 def current_positions(history: pd.DataFrame) -> pd.DataFrame:

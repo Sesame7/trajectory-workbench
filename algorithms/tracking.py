@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from algorithms.association import ASSOCIATION_METHODS, associate_scan
-from algorithms.filtering import initialize_cv, predict_cv, update_cv
+from algorithms.filtering import initialize_cv, predict_cv, update_position
 from algorithms.gating import MEASUREMENT_COLUMNS, PAIR_COLUMNS, euclidean_gate
 from algorithms.lifecycle import LifecycleManager, TrackState
 from core.result import AlgorithmResult
@@ -46,23 +46,11 @@ def track_measurements(
     measurement_std: float = 3.0,
     acceleration_std: float = 0.2,
 ) -> AlgorithmResult:
-    """Replay an anonymous scan stream from no tracks, retaining causal state history.
+    """Track anonymous XY observations at each scheduled scan, including empty scans.
 
-    Supply the complete, strictly increasing scan schedule, including empty scans.
-    Numeric timestamps are seconds; pandas datetimes are supported. Measurements
-    contain exactly timestamp/measurement_id/x/y and globally unique observation
-    IDs. Input row order within a scan is immaterial; neither input is modified.
-
-    Existing tracks predict, gate, associate and update before unmatched observations
-    initialize new tracks. LifecycleManager owns IDs, hit/miss counts and deletion.
-    Births start participating next scan. A deletion row records its final prediction;
-    no later rows, predictions or matches can use that ID. Covariance snapshots are
-    immutable tuples in [x,y,vx,vy] order. measurement_updated includes initialization;
-    update_kind distinguishes initialized, updated and prediction_only explicitly.
-
-    No initial track states or truth inputs exist. Returned metadata retains scan
-    counts, pre-update predictions, candidates and assignments for later integration.
-    No wall-clock metrics are included, so the complete result is deterministic.
+    New tracks start on unmatched measurements and enter association on the next
+    scan. Deleted tracks retain their final predicted state. The result includes
+    lifecycle events, covariance snapshots, predictions, candidates and assignments.
     """
     if not measurements.columns.is_unique or set(measurements.columns) != set(MEASUREMENT_COLUMNS):
         raise ValueError("Tracker accepts only timestamp, measurement_id, x, y; no truth labels.")
@@ -125,7 +113,7 @@ def track_measurements(
         )
         for track_id, measurement_id in matched.items():
             state, covariance = step_states[track_id]
-            step_states[track_id] = update_cv(
+            step_states[track_id] = update_position(
                 state, covariance, observed[measurement_id], measurement_std
             )
         unmatched = association.metadata["unmatched_measurements"]

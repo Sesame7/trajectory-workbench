@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 
 from core.result import AlgorithmResult
 from core.tracking_view import TrackerView
-from data.measurement_csv import MeasurementCSV
+from data.csv_import import MeasurementCSV
 from data.multi_target import MultiTargetScenario
 from visualization.trajectory_plot import BLUE, DARK, GRAY, ORANGE, trajectory_figure
 
@@ -110,54 +110,21 @@ def tracking_figure(
                 "<extra>%{fullData.name}</extra>",
             )
         )
-    # Fixed full-run bounds avoid zoom jumps while seeking, even when no tracks survive.
+    # Set full-run bounds, including the reference window for the synthetic scenario.
     assert result.tracks is not None
-    extent = pd.concat([scenario.measurements[["x", "y"]], result.tracks[["x", "y"]]])
-    if isinstance(scenario, MeasurementCSV):
-        # External coordinates need data bounds, not the synthetic scenario window.
-        ranges = {}
-        for axis in ("x", "y"):
-            values = np.asarray(extent[axis], dtype=float)
-            low, high = float(values.min()), float(values.max())
-            padding = max(1.0, (high - low) * 0.05)
-            ranges[axis] = [low - padding, high + padding]
-        figure.update_xaxes(range=ranges["x"], autorange=False)
-        figure.update_yaxes(range=ranges["y"], autorange=False)
-        figure.update_layout(uirevision="complete-tracker")
-        return figure
-    figure.update_xaxes(
-        range=[
-            float(
-                np.nan_to_num(
-                    np.asarray(extent["x"]), nan=-80.0, posinf=np.inf, neginf=-np.inf
-                ).min(initial=-80.0)
-            )
-            - 5,
-            float(
-                np.nan_to_num(np.asarray(extent["x"]), nan=80.0, posinf=np.inf, neginf=-np.inf).max(
-                    initial=80.0
-                )
-            )
-            + 5,
-        ],
-        autorange=False,
+    observations = scenario.measurements[["x", "y"]].to_numpy(float)
+    estimates = result.tracks[["x", "y"]].to_numpy(float)
+    synthetic = isinstance(scenario, MultiTargetScenario)
+    xy = (
+        np.vstack((observations, estimates, [-80, -50], [80, 110]))
+        if synthetic
+        else np.vstack((observations, estimates))
     )
-    figure.update_yaxes(
-        range=[
-            float(
-                np.nan_to_num(
-                    np.asarray(extent["y"]), nan=-50.0, posinf=np.inf, neginf=-np.inf
-                ).min(initial=-50.0)
-            )
-            - 5,
-            float(
-                np.nan_to_num(
-                    np.asarray(extent["y"]), nan=110.0, posinf=np.inf, neginf=-np.inf
-                ).max(initial=110.0)
-            )
-            + 5,
-        ],
-        autorange=False,
-    )
+    if len(xy):
+        low, high = xy.min(axis=0), xy.max(axis=0)
+        padding = 5.0 if synthetic else np.maximum((high - low) * 0.05, 1.0)
+        low, high = low - padding, high + padding
+        figure.update_xaxes(range=[low[0], high[0]], autorange=False)
+        figure.update_yaxes(range=[low[1], high[1]], autorange=False)
     figure.update_layout(uirevision="complete-tracker")
     return figure

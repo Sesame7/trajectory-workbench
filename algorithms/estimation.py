@@ -5,7 +5,7 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 
-from algorithms.filtering import kalman_cv
+from algorithms.filtering import kalman_cv, update_position
 from core.result import AlgorithmResult
 from core.track import REQUIRED_COLUMNS, validate_track
 
@@ -13,11 +13,7 @@ ESTIMATORS = ("Alpha-Beta", "Kalman CV", "Kalman CA")
 
 
 def _with_state_metrics(track: pd.DataFrame, result: AlgorithmResult) -> AlgorithmResult:
-    """Score all samples, including initialization, against explicit analytical truth.
-
-    Missing truth pairs yield N/A independently; present pairs must be finite.
-    Truth is never inferred from measured positions or used in state updates.
-    """
+    """Score every sample against available position and velocity truth."""
     output = result.tracks
     assert output is not None
     metrics: dict[str, float | int | str] = {
@@ -46,10 +42,7 @@ def _with_state_metrics(track: pd.DataFrame, result: AlgorithmResult) -> Algorit
             metrics["Mean position error (m)"] = float(errors.mean())
             metrics["Max position error (m)"] = float(errors.max())
     result.metrics = metrics
-    result.metadata["metrics"] = (
-        "Euclidean position/velocity errors against explicit truth, over all samples including "
-        "initialization. Missing truth pairs: N/A. Runtime is measured by the calling workflow."
-    )
+    result.metadata["metrics"] = "Position and velocity errors over all samples."
     return result
 
 
@@ -62,13 +55,7 @@ def compare_estimators(
     acceleration_std: float = 0.2,
     jerk_std: float = 0.02,
 ) -> dict[str, AlgorithmResult]:
-    """Run the existing estimators on the same unmodified measurements, in fixed order.
-
-    Both Kalman filters share the measurement-noise setting already used by the
-    single-estimator UI; process noises and Alpha-Beta gains retain their meanings.
-    Runtime covers each estimator call, including validation and full-run metrics.
-    No ranking, preprocessing, regeneration or warm-up exclusion is performed.
-    """
+    """Time each estimator on the same measurements."""
     results = {}
     for name, estimator, parameters in (
         ("Alpha-Beta", alpha_beta, {"alpha": alpha, "beta": beta}),
@@ -146,11 +133,7 @@ def alpha_beta(track: pd.DataFrame, *, alpha: float = 0.35, beta: float = 0.08) 
 def estimate_kalman_cv(
     track: pd.DataFrame, *, measurement_std: float = 3.0, acceleration_std: float = 0.2
 ) -> AlgorithmResult:
-    """Adapt the unchanged legacy CV filter to the common state-estimation metrics.
-
-    State values, covariance, initialization and output columns are unchanged.
-    The original kalman_cv API and Filtering workflow retain their legacy metrics.
-    """
+    """Run Kalman CV with the shared estimation metrics."""
     result = kalman_cv(track, measurement_std=measurement_std, acceleration_std=acceleration_std)
     result.metadata["estimator"] = "Kalman CV"
     return _with_state_metrics(track, result)
@@ -177,8 +160,6 @@ def kalman_ca(
     states = np.empty((len(track), 6))
     uncertainty = np.empty((len(track), 2))
     measurements = track[["x", "y"]].to_numpy(float)
-    h = np.eye(2, 6)
-    r = np.eye(2) * measurement_std**2
     if len(track):
         state = np.array([*measurements[0], 0.0, 0.0, 0.0, 0.0])
         covariance = np.diag([measurement_std**2, measurement_std**2, 100.0, 100.0, 1.0, 1.0])
@@ -202,11 +183,9 @@ def kalman_ca(
             )
             state = transition @ state
             covariance = transition @ covariance @ transition.T + q
-            innovation = measurements[index] - h @ state
-            gain = np.linalg.solve(h @ covariance @ h.T + r, h @ covariance).T
-            state = state + gain @ innovation
-            residual = np.eye(6) - gain @ h
-            covariance = residual @ covariance @ residual.T + gain @ r @ gain.T
+            state, covariance = update_position(
+                state, covariance, measurements[index], measurement_std
+            )
             states[index] = state
             uncertainty[index] = np.sqrt(np.maximum(np.diag(covariance)[:2], 0))
     output = track.loc[:, list(REQUIRED_COLUMNS)].copy()

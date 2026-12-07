@@ -112,6 +112,7 @@ def tracking_diagnostics(
             coasting_scans=("coasting_scans", "sum"),
         )
     )
+    assert isinstance(per_track, pd.DataFrame)
     first, final = per_track["first_timestamp"], per_track["final_timestamp"]
     assert isinstance(first, pd.Series) and isinstance(final, pd.Series)
     if not pd.api.types.is_datetime64_any_dtype(first):
@@ -121,7 +122,8 @@ def tracking_diagnostics(
     return TrackingDiagnostics(
         input_metrics,
         tracking_metrics,
-        per_track[
+        per_track.loc[
+            :,
             [
                 "track_id",
                 "first_timestamp",
@@ -132,6 +134,6 @@ def tracking_diagnostics(
                 "initializations",
                 "measurement_updates",
                 "coasting_scans",
-            ]
+            ],
         ],
     )

@@ -4,9 +4,10 @@ import streamlit as st
 
 from algorithms.lifecycle_replay import replay_association_lifecycle
 from core.playback import Timestamp, format_timestamp
-from core.result import AlgorithmResult
-from data.association_evaluation import evaluate_associations
+from core.result import AlgorithmResult, Metric
 from data.multi_target import MultiTargetScenario, demo_track_truth
+from data.tracking_evaluation import evaluate_associations
+from ui.results import metric_grid
 
 
 def gating_details(
@@ -19,8 +20,11 @@ def gating_details(
     labels = scenario.labels.loc[scenario.labels["measurement_id"].isin(scan["measurement_id"])]
     associated = "association_method" in result.metadata
     metrics = result.metadata["association_scan_metrics" if associated else "scan_metrics"]
-    values = metrics.loc[metrics["timestamp"] == stamp].iloc[0].drop("timestamp").to_dict()
-    runtime = values.pop("Runtime (ms)")
+    scan_metrics = metrics.loc[metrics["timestamp"] == stamp].iloc[0].drop("timestamp")
+    values: dict[str, Metric] = {
+        label: int(value) for label, value in scan_metrics.items() if label != "Runtime (ms)"
+    }
+    runtime = float(scan_metrics["Runtime (ms)"])
     matches, evaluation, lifecycle = None, None, None
     if associated:
         all_matches = result.metadata["association_pairs"]
@@ -34,52 +38,32 @@ def gating_details(
     st.caption(
         f"Scan timestamp: {format_timestamp(stamp)} · "
         + (
-            "One-to-one assignments; evaluation uses demo truth. "
+            "One-to-one assignments · Demo truth for evaluation."
             if associated
-            else "All candidates retained; no association. "
+            else "All gated candidates."
         )
-        + "Metrics and tables describe this scan."
     )
-    with st.container(key="metrics", gap="xsmall"):
-        st.subheader("Metrics")
-        items = list(values.items())
-        for offset in range(0, len(items), 4):
-            group = items[offset : offset + 4]
-            for column, (label, value) in zip(
-                st.columns(len(group), gap="xsmall"), group, strict=True
-            ):
-                column.metric(label, f"{value:.2f}" if label == "Runtime (ms)" else int(value))
+    metric_grid(values, columns=4)
     if lifecycle is not None:
         with st.container(gap="xsmall"):
             st.caption(
                 "Lifecycle · "
                 + " · ".join(f"{label}: {value}" for label, value in lifecycle.metrics.items())
             )
-            st.caption(
-                "Active lifecycle records · first assignment starts a tentative record. "
-                "The plot retains fixed demo priors, including those whose lifecycle ended."
-            )
-            if lifecycle.active_tracks.empty:
+            st.caption("First assignment starts a tentative record. The plot shows fixed priors.")
+            active = lifecycle.active_tracks
+            if active.empty:
                 st.caption("No active lifecycle tracks at this scan.")
             else:
-                display_tracks = lifecycle.active_tracks[
-                    [
-                        "prior_track_id",
-                        "track_id",
-                        "state",
-                        "consecutive_hits",
-                        "consecutive_misses",
-                    ]
-                ].copy()
-
-                display_tracks.columns = [
-                    "Prior track",
-                    "Lifecycle ID",
-                    "Status",
-                    "Consecutive hits",
-                    "Consecutive misses",
-                ]
-
+                labels_by_column = {
+                    "prior_track_id": "Prior track",
+                    "track_id": "Lifecycle ID",
+                    "state": "Status",
+                    "consecutive_hits": "Consecutive hits",
+                    "consecutive_misses": "Consecutive misses",
+                }
+                display_tracks = active.loc[:, list(labels_by_column)]
+                display_tracks.columns = list(labels_by_column.values())
                 st.dataframe(
                     display_tracks,
                     hide_index=True,
@@ -91,12 +75,9 @@ def gating_details(
             st.caption("Lifecycle events through this scan · ordered by time and transition.")
             st.dataframe(lifecycle.events, hide_index=True, width="stretch")
         if matches is not None:
-            st.caption(
-                "Matched pairs · association distance: m · "
-                "each track/measurement used at most once."
-            )
+            st.caption("Matched pairs · Distance in metres")
             st.dataframe(matches, hide_index=True, width="stretch")
-        st.caption("Candidate pairs · distance: m · inclusive gate boundary.")
+        st.caption("Candidate pairs · Distance in metres")
         st.dataframe(pairs, hide_index=True, width="stretch")
     with data:
         st.caption("Tracker-visible measurements · timestamp: s · XY: m")
@@ -113,10 +94,7 @@ def gating_details(
                 st.dataframe(rows.loc[rows.timestamp == stamp], hide_index=True, width="stretch")
     with diagnostics:
         if lifecycle is not None:
-            st.caption(
-                "Lifecycle history includes deleted records. Later assignments cannot revive them. "
-                "Unmatched observations do not initiate motion tracks."
-            )
+            st.caption("Lifecycle history includes deleted records.")
             st.dataframe(lifecycle.records, hide_index=True, width="stretch")
         tables = {
             "scan_metrics",
@@ -128,18 +106,11 @@ def gating_details(
         st.json({key: value for key, value in result.metadata.items() if key not in tables})
         st.caption(
             f"Full-run runtime: {result.metrics['Runtime (ms)']:.2f} ms. "
-            + (
-                "Scan runtime measures association only, excluding evaluation. "
-                if associated
-                else "Scan runtime measures gating only. "
-            )
-            + "Labels below are evaluator-only."
+            + ("Scan runtime covers association." if associated else "Scan runtime covers gating.")
         )
+        st.caption("Synthetic evaluation labels")
         st.dataframe(labels, hide_index=True, width="stretch")
         if evaluation is not None:
-            st.caption(
-                "Incorrect includes clutter assignments. "
-                "Identity mapping is used only after association."
-            )
+            st.caption("Incorrect associations include clutter assignments.")
             st.dataframe(demo_track_truth(), hide_index=True, width="stretch")
             st.dataframe(evaluation.events, hide_index=True, width="stretch")

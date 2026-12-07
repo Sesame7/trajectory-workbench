@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 
 from core.result import AlgorithmResult
-from core.statistics import trajectory_statistics
 from core.track import REQUIRED_COLUMNS, validate_track
 
 
@@ -45,10 +44,11 @@ def detect_outliers(
     speed = np.full(count, np.nan)
     acceleration = np.full(count, np.nan)
     dt = np.diff(seconds)
+    deltas = np.diff(track[["x", "y"]].to_numpy(float), axis=0)
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        velocity = np.diff(track[["x", "y"]].to_numpy(float), axis=0) / dt[:, None]
-        jump[1:] = np.linalg.norm(np.diff(track[["x", "y"]].to_numpy(float), axis=0), axis=1)
-        speed[1:] = np.linalg.norm(velocity, axis=1)
+        velocity = deltas / dt[:, None]
+        jump[1:] = np.linalg.norm(deltas, axis=1)
+        speed[1:] = jump[1:] / dt
         acceleration[2:] = np.linalg.norm(np.diff(velocity, axis=0), axis=1) / (
             dt[:-1] / 2 + dt[1:] / 2
         )
@@ -72,16 +72,13 @@ def detect_outliers(
     events["jump_m"] = jump[flagged]
     events["speed_m_s"] = speed[flagged]
     events["acceleration_m_s2"] = acceleration[flagged]
-    stats = trajectory_statistics(track)
     metrics: dict[str, float | int | str] = {
-        "Input points": stats.point_count,
+        "Input points": count,
         "Detected anomalies": len(events),
         "Retained points": count - len(events),
     }
     if speed_threshold is not None or acceleration_threshold is not None:
-        metrics["Max observed speed (m/s)"] = (
-            stats.max_speed if stats.max_speed is not None else "N/A"
-        )
+        metrics["Max observed speed (m/s)"] = float(speed[1:].max()) if count >= 2 else "N/A"
     if acceleration_threshold is not None:
         metrics["Max observed acceleration (m/s²)"] = (
             float(acceleration[2:].max()) if count >= 3 else "N/A"
@@ -92,19 +89,8 @@ def detect_outliers(
         metrics=metrics,
         metadata={
             "thresholds": thresholds,
-            "units": "Jump: m; speed: m/s; acceleration: m/s²; numeric timestamps: s.",
-            "comparison": "Strictly greater than threshold; enabled rules are combined with OR.",
-            "assignment": "Later sample of each original segment; acceleration uses three "
-            "samples and flags the third. sample_position is zero-based input row position.",
-            "acceleration": "Norm of consecutive segment velocity difference divided by "
-            "their midpoint time separation: (previous dt + current dt) / 2.",
-            "single_pass": "Original data only; no re-evaluation after removal. A spike can "
-            "flag its return sample and the following acceleration sample. Flags identify "
-            "threshold violations, not which measurement caused them.",
-            "short_tracks": "First sample never flagged. Acceleration needs three samples. "
-            "Empty/single tracks have no detections; the last sample can be flagged.",
+            "assignment": "Flag the later sample when an enabled threshold is exceeded.",
+            "acceleration": "Change in segment velocity divided by elapsed time between midpoints.",
             "cleaned": clean,
-            "cleaning": "Retained rows unchanged, including timestamps/IDs. No interpolation "
-            "or repair. Displayed as points to avoid drawing new segments across removed rows.",
         },
     )

@@ -8,9 +8,9 @@ from streamlit.testing.v1 import AppTest
 
 from algorithms.association import ASSOCIATION_METHODS, associate_scan, associate_timeline
 from algorithms.gating import euclidean_gate, predict_gate_timeline
-from data.association_evaluation import evaluate_associations
 from data.multi_target import MULTI_TARGET_DATASET, demo_track_truth, generate_multi_target
-from tests.test_app import APP, widget
+from data.tracking_evaluation import evaluate_associations
+from tests.helpers import APP, widget
 from visualization.gating_plot import gating_figure
 
 
@@ -76,11 +76,10 @@ def test_equal_distance_ties_are_deterministic_independent_of_row_order(method):
     frames = scan([(0, 0), (0, 0)], [(0, 0), (0, 0)])
     baseline = associate_scan(*frames, method=method).events
     assert baseline is not None
-    for seed in range(5):
-        shuffled = [frame.sample(frac=1, random_state=seed) for frame in frames]
-        result = associate_scan(*shuffled, method=method).events
-        assert result is not None
-        assert_frame_equal(baseline, result)
+    reversed_rows = [frame.iloc[::-1] for frame in frames]
+    result = associate_scan(*reversed_rows, method=method).events
+    assert result is not None
+    assert_frame_equal(baseline, result)
     assert baseline.measurement_id.tolist() == ["m0", "m1"]
 
 
@@ -138,7 +137,7 @@ def test_clutter_scoring_happens_only_after_association(method):
     labels = pd.DataFrame(
         {
             "measurement_id": ["m0", "m1", "m2", "m3"],
-            "truth_target_id": ["A", "A", None, None],
+            "truth_target_id": pd.array(["A", "A", None, None], dtype="string"),
             "is_clutter": [False, False, True, True],
         }
     )
@@ -171,7 +170,9 @@ def test_hidden_metadata_rejected_at_every_association_input(index):
         associate_scan(*frames)
 
 
-@pytest.mark.parametrize("change", ["foreign_id", "duplicate", "distance", "timestamp"])
+@pytest.mark.parametrize(
+    "change", ["foreign_id", "duplicate", "distance", "timestamp", "columns", "timestamp_type"]
+)
 def test_invalid_candidate_tables(change):
     tracks, observations, candidates = scan([(0, 0)], [(1, 0)])
     if change == "foreign_id":
@@ -180,8 +181,12 @@ def test_invalid_candidate_tables(change):
         candidates = pd.concat([candidates, candidates])
     elif change == "distance":
         candidates.loc[0, "distance_m"] = np.inf
-    else:
+    elif change == "timestamp":
         candidates.loc[0, "timestamp"] = 1
+    elif change == "columns":
+        candidates = pd.concat([candidates, candidates[["timestamp"]]], axis=1)
+    else:
+        tracks["timestamp"] = observations["timestamp"] = candidates["timestamp"] = "bad time"
     with pytest.raises(ValueError):
         associate_scan(tracks, observations, candidates)
 

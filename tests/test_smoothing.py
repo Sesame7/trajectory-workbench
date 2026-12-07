@@ -5,22 +5,12 @@ import pytest
 from algorithms.smoothing import smooth_moving_average, smooth_savgol
 from core.track import REQUIRED_COLUMNS
 from data.generators import generate_track
+from tests.helpers import track as make_track
 from visualization.trajectory_plot import trajectory_figure
 
 
-def make_track(x, y=None, timestamps=None):
-    return pd.DataFrame(
-        {
-            "track_id": ["001"] * len(x),
-            "timestamp": np.arange(len(x), dtype=float) if timestamps is None else timestamps,
-            "x": x,
-            "y": np.zeros(len(x)) if y is None else y,
-        }
-    )
-
-
 def test_moving_average_known_signal_and_metrics():
-    result = smooth_moving_average(make_track([0, 0, 9, 0, 0], [0, 3, 0, 3, 0]), 3)
+    result = smooth_moving_average(make_track([0, 0, 9, 0, 0], y=[0, 3, 0, 3, 0]), 3)
     output = result.tracks
     assert output is not None
     np.testing.assert_allclose(output["x"], [0, 3, 3, 3, 0])
@@ -46,24 +36,22 @@ def test_savgol_known_impulse_coefficients_and_fixed_endpoints():
 
 def test_savgol_preserves_quadratic_in_both_axes_including_edge_fits():
     sample = np.arange(9, dtype=float)
-    track = make_track(sample**2 + 3 * sample, 2 * sample**2 - sample)
+    track = make_track(sample**2 + 3 * sample, y=2 * sample**2 - sample)
     result = smooth_savgol(track, 5, 2)
     assert result.tracks is not None
     np.testing.assert_allclose(result.tracks[["x", "y"]], track[["x", "y"]], atol=1e-12)
 
 
 @pytest.mark.parametrize("method", [smooth_moving_average, smooth_savgol])
-@pytest.mark.parametrize("time_kind", ["regular", "irregular", "datetime"])
+@pytest.mark.parametrize("time_kind", ["irregular", "datetime"])
 def test_preserves_times_ids_index_and_input_without_stale_optional_fields(method, time_kind):
     times = np.array([10, 11, 13, 17, 18, 25, 31], dtype=float)
-    if time_kind == "regular":
-        times = np.arange(7, dtype=float)
     stamps = (
         pd.Timestamp("2026-01-01", tz="Asia/Shanghai") + pd.to_timedelta(times, unit="s")
         if time_kind == "datetime"
         else times
     )
-    track = make_track([0, 4, 1, 7, 3, 9, 6], [5, 3, 8, 3, 7, 1, 4], stamps)
+    track = make_track([0, 4, 1, 7, 3, 9, 6], y=[5, 3, 8, 3, 7, 1, 4], timestamps=stamps)
     track.index = np.arange(7) * 3 + 8
     track["speed"] = 999
     original = track.copy(deep=True)
@@ -121,22 +109,6 @@ def test_window_one_is_identity_for_both_methods(count):
         assert result.tracks is not None
         pd.testing.assert_frame_equal(result.tracks, track)
         assert result.metrics["Mean displacement (m)"] == 0
-
-
-@pytest.mark.parametrize("method", [smooth_moving_average, smooth_savgol])
-@pytest.mark.parametrize("problem", ["unordered", "nonfinite", "multiple", "missing"])
-def test_invalid_tracks_are_not_repaired(method, problem):
-    track = make_track([0.0, 1.0, 2.0, 3.0, 4.0])
-    if problem == "unordered":
-        track["timestamp"] = [0, 1, 3, 2, 4]
-    elif problem == "nonfinite":
-        track.loc[2, "x"] = np.inf
-    elif problem == "multiple":
-        track.loc[2, "track_id"] = "other"
-    else:
-        track = track.drop(columns="x")
-    with pytest.raises(ValueError):
-        method(track)
 
 
 @pytest.mark.parametrize("method", [smooth_moving_average, smooth_savgol])

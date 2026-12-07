@@ -4,18 +4,8 @@ import pytest
 
 from algorithms.outliers import detect_outliers
 from data.generators import generate_track
+from tests.helpers import track
 from visualization.trajectory_plot import trajectory_figure
-
-
-def track(x, times=None, y=None):
-    return pd.DataFrame(
-        {
-            "track_id": ["001"] * len(x),
-            "timestamp": np.arange(len(x), dtype=float) if times is None else times,
-            "x": x,
-            "y": np.zeros(len(x)) if y is None else y,
-        }
-    )
 
 
 def positions(result):
@@ -57,7 +47,7 @@ def test_speed_uses_actual_time_and_preserves_retained_timestamps(datetime):
     times = [0, 2, 2.1, 5]
     if datetime:
         times = pd.Timestamp("2026-01-01", tz="Asia/Shanghai") + pd.to_timedelta(times, unit="s")
-    original = track([0, 2, 4, 6], times)
+    original = track([0, 2, 4, 6], timestamps=times)
     result = detect_outliers(original, speed_threshold=10, clean=True)
     assert positions(result) == [2]
     assert result.metrics["Max observed speed (m/s)"] == pytest.approx(20)
@@ -69,7 +59,8 @@ def test_speed_uses_actual_time_and_preserves_retained_timestamps(datetime):
 
 def test_acceleration_uses_segment_midpoint_spacing_and_flags_third_sample():
     # velocities = 1, 5, 5; first midpoint separation = (2 + 4)/2 = 3 seconds.
-    result = detect_outliers(track([0, 2, 22, 27], [0, 2, 6, 7]), acceleration_threshold=1)
+    samples = track([0, 2, 22, 27], timestamps=[0, 2, 6, 7])
+    result = detect_outliers(samples, acceleration_threshold=1)
     assert positions(result) == [2]
     assert result.metrics["Max observed acceleration (m/s²)"] == pytest.approx(4 / 3)
     assert result.events is not None
@@ -130,9 +121,9 @@ def test_all_disabled_and_invalid_input_are_not_silently_repaired():
     with pytest.raises(ValueError, match="Enable at least one"):
         detect_outliers(track([0, 1]))
     for invalid in (
-        track([0, 1], [1, 0]),
+        track([0, 1], timestamps=[1, 0]),
         track([0, np.inf]),
-        track([0, 1], [0, 0]),
+        track([0, 1], timestamps=[0, 0]),
         track([0, 1]).assign(track_id=["a", "b"]),
         track([0, 1]).drop(columns="x"),
     ):
@@ -154,7 +145,7 @@ def test_playback_hides_future_detections_and_cleaned_samples_never_bridge_gaps(
     times = (
         pd.date_range("2026-01-01", periods=5, freq="s", tz="UTC") if datetime else [0, 1, 2, 3, 4]
     )
-    original = track([0, 1, 50, 3, 4], times)
+    original = track([0, 1, 50, 3, 4], timestamps=times)
     result = detect_outliers(original, jump_threshold=10, clean=True)
     for time, expected in [(times[1], 0), (times[2], 1), (times[-1], 2)]:
         figure = trajectory_figure(

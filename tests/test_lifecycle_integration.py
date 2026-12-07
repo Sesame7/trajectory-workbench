@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 from algorithms.association import ASSOCIATION_METHODS, associate_timeline
 from algorithms.gating import predict_gate_timeline
 from algorithms.lifecycle_replay import replay_association_lifecycle
-from tests.test_app import APP, widget
+from tests.helpers import APP, widget
 
 
 @pytest.fixture(params=ASSOCIATION_METHODS)

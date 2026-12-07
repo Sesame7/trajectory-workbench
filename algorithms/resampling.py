@@ -40,7 +40,7 @@ def resample_uniform(track: pd.DataFrame, interval: float = 1.0) -> AlgorithmRes
                 f"Choose a larger interval: output is limited to {MAX_OUTPUT_POINTS:,} points."
             )
         grid = np.arange(steps + 1, dtype=float) * interval
-        if aligned and steps > 0:
+        if aligned:
             grid[-1] = duration
         else:
             grid = np.append(grid, duration)
@@ -75,9 +75,6 @@ def resample_uniform(track: pd.DataFrame, interval: float = 1.0) -> AlgorithmRes
             "Max output interval (s)": float(intervals.max()) if len(intervals) else "N/A",
         },
         metadata={
-            "method": "Piecewise linear interpolation of X/Y in elapsed time; no extrapolation.",
-            "endpoints": "Both retained; the final interval can be shorter than the target.",
-            "fields": "Only track_id, timestamp, x, y; optional fields are not interpolated.",
-            "short_tracks": "Empty and single-point tracks retain their core rows.",
+            "method": "Linear XY interpolation with both endpoints retained.",
         },
     )

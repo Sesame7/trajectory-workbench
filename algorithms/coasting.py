@@ -23,18 +23,10 @@ def coast_track(
     acceleration_std: float = 0.2,
     jerk_std: float = 0.02,
 ) -> AlgorithmResult:
-    """Estimate actual observations and expose predicted states at missing update times.
+    """Estimate observations and predict at missing times on a supplied schedule.
 
-    The schedule is supplied explicitly, never inferred from future observations.
-    It must start with an observation and contain every measurement timestamp.
-    Existing filters update ONLY on measurements, using the full elapsed dt across
-    gaps (including Kalman process covariance). Missing-time state means reuse the
-    prediction helper. Thus adding display/schedule times cannot alter reacquisition.
-    Alpha-Beta keeps its existing beta residual / observation-dt convention.
-
-    Coast age is time since the last observation, zero on updates. Reacquired lasts
-    one scheduled update. Endpoint error is the prediction immediately BEFORE the
-    returning update; reacquisition error is immediately AFTER it. Truth only scores.
+    Coast age is time since the last observation. With truth, score the last
+    prediction before the returning update and the resulting updated state.
     """
     started = perf_counter()
     validate_track(measurements)
@@ -90,9 +82,7 @@ def coast_track(
     endpoint_errors: list[float] = []
     reacquisition_errors: list[float] = []
 
-    def predicted(index: int) -> pd.DataFrame:
-        stamp = schedule["timestamp"].iloc[index]
-        reference = stamp if isinstance(stamp, pd.Timestamp) else float(stamp)
+    def predicted(reference: float | pd.Timestamp) -> pd.DataFrame:
         available = states.iloc[[int(observation_indices[last_observation])]]
         projected = predict_state(available, estimator=estimator, reference_time=reference).tracks
         assert projected is not None
@@ -113,8 +103,10 @@ def coast_track(
     for index, observation_index in enumerate(observation_indices):
         observation = int(observation_index)
         age = float(seconds[index] - seconds[last_observation])
+        stamp = schedule["timestamp"].iloc[index]
+        reference = stamp if isinstance(stamp, pd.Timestamp) else float(stamp)
         if observation < 0:
-            row = predicted(index)
+            row = predicted(reference)
             status = "Coasting"
             if coast_start is None:
                 coast_start = index
@@ -124,12 +116,7 @@ def coast_track(
             row = states.iloc[[observation]].copy()
             status = "Tracked"
             if coast_start is not None:
-                # Exclude the returning state itself when scoring the pre-update endpoint.
-                prior = states.iloc[[observation - 1]]
-                stamp = row["timestamp"].iloc[0]
-                endpoint = predict_state(prior, estimator=estimator, reference_time=stamp).tracks
-                assert endpoint is not None
-                error = prediction_endpoint_error(endpoint.iloc[[0]], truth)
+                error = prediction_endpoint_error(predicted(reference), truth)
                 if error is not None:
                     endpoint_errors.append(error)
                 error = prediction_endpoint_error(row, truth)
@@ -170,13 +157,8 @@ def coast_track(
         metadata={
             "estimator": estimator,
             "coasting": True,
-            "updates": "Only actual measurements update the estimator. Full observation dt "
-            "across gaps; Kalman covariance propagates over that same interval.",
-            "schedule": "Explicit expected timestamps, starting with an observation.",
-            "coast_age": "Seconds since last observation; resets at reacquisition. Maximum "
-            "includes the instant before reacquisition, events retain that pre-update age.",
-            "metrics": "Missing duration: first missed update to return (or timeline end). "
-            "Endpoint error before returning update; reacquisition error after update. "
-            "Maximum error across gaps; N/A without truth. No extrapolated truth.",
+            "coast_age_s": "Time since the last observation, reset at reacquisition.",
+            "missing_duration": "From the first missing scan to reacquisition or run end.",
+            "errors": "Worst endpoint error before update and reacquisition error after update.",
         },
     )

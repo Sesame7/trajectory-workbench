@@ -6,16 +6,7 @@ from pandas.testing import assert_frame_equal
 from algorithms.association import ASSOCIATION_METHODS
 from algorithms.filtering import kalman_cv
 from algorithms.tracking import track_measurements
-
-
-def stream(scans):
-    rows = [
-        (time, identity, x, y) for time, observations in scans for identity, x, y in observations
-    ]
-    return (
-        pd.DataFrame(rows, columns=["timestamp", "measurement_id", "x", "y"]),
-        pd.Series([time for time, _ in scans]),
-    )
+from tests.helpers import stream
 
 
 @pytest.fixture(params=ASSOCIATION_METHODS)

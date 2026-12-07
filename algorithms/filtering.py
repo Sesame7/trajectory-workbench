@@ -31,18 +31,18 @@ def predict_cv(
     return transition @ state, transition @ covariance @ transition.T + q
 
 
-def update_cv(
+def update_position(
     state: np.ndarray, covariance: np.ndarray, measurement: np.ndarray, measurement_std: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Correct a predicted CV state with validated XY; retain the Joseph covariance update."""
-    h = np.eye(2, 4)
+    """Update the first two state components with an XY measurement."""
+    h = np.eye(2, len(state))
     r = np.eye(2) * measurement_std**2
     innovation = measurement - h @ state
     innovation_covariance = h @ covariance @ h.T + r
     gain = np.linalg.solve(innovation_covariance, h @ covariance).T
     state = state + gain @ innovation
     # Joseph form retains symmetry and positive semidefiniteness under round-off.
-    residual = np.eye(4) - gain @ h
+    residual = np.eye(len(state)) - gain @ h
     covariance = residual @ covariance @ residual.T + gain @ r @ gain.T
     return state, covariance
 
@@ -71,7 +71,9 @@ def kalman_cv(
         uncertainty[0] = np.sqrt(np.diag(covariance)[:2])
         for index, dt in enumerate(np.diff(seconds), start=1):
             state, covariance = predict_cv(state, covariance, dt, acceleration_std)
-            state, covariance = update_cv(state, covariance, measurements[index], measurement_std)
+            state, covariance = update_position(
+                state, covariance, measurements[index], measurement_std
+            )
             states[index] = state
             uncertainty[index] = np.sqrt(np.maximum(np.diag(covariance)[:2], 0))
     output[["x", "y", "vx", "vy"]] = states
