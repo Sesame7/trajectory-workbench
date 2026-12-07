@@ -21,7 +21,7 @@ coverage planning remain available. Coordinates are Cartesian XY in metres.
 - Missed-detection coasting and reacquisition with a configurable synthetic gap.
 - Three-target simulation, Euclidean gating, and greedy/global one-to-one association.
 - Complete multi-target CV tracking from anonymous observations, with initiation,
-  lifecycle, scan playback and separate synthetic evaluation.
+  lifecycle, scan playback, full-run CSV downloads and separate synthetic evaluation.
 - Figure-eight detection and lawn-mower coverage of polygons, including holes.
 
 The UI keeps one shell: **Controls → Data / Analysis / Parameters**, the main plot,
@@ -137,7 +137,7 @@ with supplied priors remain available for the synthetic scenario.
 **Only scans with at least one measurement row are represented.** Gaps between
 recorded timestamps use actual elapsed time for prediction but do not imply extra
 missed scans for lifecycle counting. No empty-scan rows or separate scan schedules
-are inferred/imported. Export and expanded real-data diagnostics are not included.
+are inferred/imported.
 
 ### Playback and statistics
 
@@ -344,6 +344,23 @@ retains lifecycle transitions through the selected scan; Data shows observations
 unmatched observations that initiate tracks. Diagnostics retains state/covariance
 history and update kind (`initialized`, `updated`, `prediction_only`).
 
+### Export complete tracker results
+
+After a successful **Complete tracker — Greedy** or **Complete tracker — Hungarian**
+run, open **Data → Export full-run results**. The three CSV downloads are available
+for both synthetic measurements and imported multi-target CSVs. Each covers the
+whole run regardless of playback position.
+
+- `track_states.csv` contains all estimated states, including history for deleted
+  tracks and their final Deleted states. Prediction-only rows have blank measurement IDs.
+- `lifecycle_events.csv` contains lifecycle transitions in their recorded order.
+- `associations.csv` contains accepted one-to-one assignments and distances in metres.
+  Runs with no matches still produce the column headers.
+
+Files use UTF-8 and fixed column order. Numeric timestamps stay in seconds.
+Datetime timestamps use ISO 8601 in UTC with fractional seconds. Downloads exclude
+gating candidates, synthetic truth, clutter labels and evaluation fields.
+
 ### Synthetic tracker evaluation
 
 Evaluation runs after tracking. Each generated track's evaluation identity is fixed
@@ -366,7 +383,7 @@ ID-switch and fragmentation metrics are not implemented.
 
 - Multi-target input supports synthetic scans or anonymous measurement CSVs. CSV
   cannot represent zero-detection scans or provide truth evaluation. No geographic
-  projection, live ingestion, track/result export or real-data diagnostic dashboards.
+  projection, live ingestion or real-data diagnostic dashboards.
 - The complete tracker uses Kalman CV, fixed-radius Euclidean gates (not
   covariance-aware/Mahalanobis gates), consecutive-hit confirmation and
   consecutive-miss deletion. No M-of-N confirmation, IMM, JPDA/MHT or EKF/UKF.
@@ -388,7 +405,7 @@ app.py                       Streamlit shell and workflow controls
 pyproject.toml               Version, dependencies, packaging and quality configuration
 .streamlit/config.toml       Theme and local UI configuration
 core/                       Validation, results, statistics, playback clock and tracker scan views
-data/                       Synthetic generators, CSV parsing and separate truth evaluation
+data/                       Synthetic generators, CSV import/export and separate truth evaluation
 algorithms/                 Independent numerical/geometric functions
   estimation.py, filtering.py, prediction.py, coasting.py, gating.py, association.py
   simplification.py, resampling.py, smoothing.py, outliers.py

@@ -17,7 +17,11 @@ COMPLETE_TRACKER_MODES = {
 
 
 def tracking_details(
-    scenario: MultiTargetScenario | MeasurementCSV, result: AlgorithmResult, view: TrackerView
+    scenario: MultiTargetScenario | MeasurementCSV,
+    result: AlgorithmResult,
+    view: TrackerView,
+    *,
+    exports: dict[str, bytes],
 ) -> None:
     evaluation = (
         evaluate_tracker(view, scenario.labels, scenario.truth)
@@ -63,6 +67,25 @@ def tracking_details(
         st.caption("Current matched pairs · pre-update association distance: m")
         st.dataframe(view.matches, hide_index=True, width="stretch")
     with data:
+        with st.container(gap="xsmall"):
+            st.markdown("**Export full-run results**")
+            buttons = (
+                ("Download track states CSV", "track_states.csv"),
+                ("Download lifecycle events CSV", "lifecycle_events.csv"),
+                ("Download associations CSV", "associations.csv"),
+            )
+            for column, (label, filename) in zip(
+                st.columns(len(buttons), gap="xsmall"), buttons, strict=True
+            ):
+                with column:
+                    st.download_button(
+                        label,
+                        data=exports[filename],
+                        file_name=filename,
+                        mime="text/csv",
+                        on_click="ignore",
+                        width="stretch",
+                    )
         st.caption("Anonymous measurements · no truth or clutter labels enter the tracker.")
         st.dataframe(view.measurements, hide_index=True, width="stretch")
         st.caption("Unmatched measurements · each initializes a new Tentative track this scan.")

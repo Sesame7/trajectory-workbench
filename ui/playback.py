@@ -13,6 +13,7 @@ from core.result import AlgorithmResult
 from core.tracking_view import tracker_view
 from data.measurement_csv import MeasurementCSV
 from data.multi_target import MultiTargetScenario
+from data.tracking_export import build_tracker_exports
 from ui.gating import gating_details
 from ui.tracking import tracking_details
 from visualization.gating_plot import gating_figure
@@ -39,11 +40,14 @@ def trajectory_view(
     if truth is not None:
         source = truth
     complete_tracker = result is not None and result.metadata.get("complete_tracker", False)
-    if complete_tracker and multi_target is not None:
+    exports = None
+    if complete_tracker and result is not None and multi_target is not None:
         # Use the scan clock even before any birth or after every track has been deleted.
         source = pd.DataFrame(
             {"track_id": "scans", "timestamp": multi_target.timestamps, "x": 0.0, "y": 0.0}
         )
+        # Serialize the full result outside the fragment so playback ticks reuse these bytes.
+        exports = build_tracker_exports(result)
     timeline = Timeline.from_tracks(source) if source is not None and not source.empty else None
     state_key, mode_key = f"{key}_clock", f"{key}_playback"
     mode_state_key = f"{key}_mode"
@@ -230,7 +234,8 @@ def trajectory_view(
                 st.toggle("Playback", key=mode_key, on_change=change_mode)
         if multi_target is not None and result is not None and scan_time is not None:
             if view is not None:
-                tracking_details(multi_target, result, view)
+                assert exports is not None
+                tracking_details(multi_target, result, view, exports=exports)
             else:
                 assert isinstance(multi_target, MultiTargetScenario)
                 gating_details(multi_target, result, scan_time)
