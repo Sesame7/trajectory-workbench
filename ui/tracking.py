@@ -1,10 +1,10 @@
-"""Complete tracker controls and compact scan-local result presentation."""
+"""Complete tracker controls, scan results and full-run diagnostics."""
 
 import streamlit as st
 
 from algorithms.association import ASSOCIATION_METHODS
 from core.playback import format_timestamp
-from core.result import AlgorithmResult
+from core.tracking_diagnostics import DiagnosticValue, TrackingDiagnostics
 from core.tracking_view import TrackerView
 from data.measurement_csv import MeasurementCSV
 from data.multi_target import MultiTargetScenario
@@ -18,10 +18,10 @@ COMPLETE_TRACKER_MODES = {
 
 def tracking_details(
     scenario: MultiTargetScenario | MeasurementCSV,
-    result: AlgorithmResult,
     view: TrackerView,
     *,
     exports: dict[str, bytes],
+    full_run: TrackingDiagnostics,
 ) -> None:
     evaluation = (
         evaluate_tracker(view, scenario.labels, scenario.truth)
@@ -36,14 +36,10 @@ def tracking_details(
     }
     if evaluation is not None:
         truth_metrics = evaluation.metrics
-    values = {
-        **view.metrics,
-        **truth_metrics,
-        "Runtime (ms)": result.metrics["Runtime (ms)"],
-    }
+    values = {**view.metrics, **truth_metrics}
     st.caption(
         f"Scan timestamp: {format_timestamp(view.timestamp)} · "
-        "State/association metrics: current scan · Created/deleted: cumulative · Runtime: full run."
+        "State/association metrics: current scan · Created/deleted: through this scan."
     )
     with st.container(key="metrics", gap="xsmall"):
         st.subheader("Metrics")
@@ -91,24 +87,69 @@ def tracking_details(
         st.caption("Unmatched measurements · each initializes a new Tentative track this scan.")
         st.dataframe(view.unmatched_measurements, hide_index=True, width="stretch")
     with diagnostics:
-        if evaluation is not None:
+        _full_run_details(full_run)
+        with st.expander("Selected scan details"):
+            if evaluation is not None:
+                st.caption(
+                    "Evaluation only: identities are fixed by birth observations. Births are not "
+                    "associations; clutter-born tracks cannot score correct matches. "
+                    "Incorrect includes clutter assignments. "
+                    "Confirmed RMSE excludes unanchored tracks; duplicate tracks "
+                    "may share a truth identity."
+                )
+                st.dataframe(evaluation.events, hide_index=True, width="stretch")
+                st.caption("Birth identity mapping · evaluation only")
+                st.dataframe(
+                    evaluation.metadata["birth_identities"], hide_index=True, width="stretch"
+                )
+                st.caption("Scored Confirmed positions · exact current-scan truth only")
+                st.dataframe(
+                    evaluation.metadata["confirmed_errors"], hide_index=True, width="stretch"
+                )
+            else:
+                st.caption(
+                    "Truth evaluation unavailable for external CSV. Source metadata, including any "
+                    "truth/clutter columns, is not used for tracking or evaluation."
+                )
             st.caption(
-                "Evaluation only: identities are fixed by birth observations. Births are not "
-                "associations; clutter-born tracks cannot score correct matches. "
-                "Incorrect includes clutter assignments. "
-                "Confirmed RMSE excludes unanchored tracks; duplicate tracks "
-                "may share a truth identity. Runtime excludes evaluation."
+                "State history through this scan · deleted rows retained; covariance: x,y,vx,vy"
             )
-            st.dataframe(evaluation.events, hide_index=True, width="stretch")
-            st.caption("Birth identity mapping · evaluation only")
-            st.dataframe(evaluation.metadata["birth_identities"], hide_index=True, width="stretch")
-            st.caption("Scored Confirmed positions · exact current-scan truth only")
-            st.dataframe(evaluation.metadata["confirmed_errors"], hide_index=True, width="stretch")
-        else:
-            st.caption(
-                "Truth evaluation unavailable for external CSV. Source metadata, including any "
-                "truth/clutter columns, is not used for tracking or evaluation. "
-                "Only scans containing measurements are represented."
-            )
-        st.caption("State history through this scan · deleted rows retained; covariance: x,y,vx,vy")
-        st.dataframe(view.history, hide_index=True, width="stretch")
+            st.dataframe(view.history, hide_index=True, width="stretch")
+
+
+def _full_run_details(summary: TrackingDiagnostics) -> None:
+    def display(value: DiagnosticValue) -> str:
+        if value is None:
+            return "N/A"
+        return f"{value:,}" if isinstance(value, int) else f"{value:,.6g}"
+
+    with st.container(gap="xsmall"):
+        st.markdown("**Full-run diagnostics**")
+        groups = (("Input", summary.input_metrics), ("Tracking", summary.tracking_metrics))
+        for column, (label, metrics) in zip(st.columns(2, gap="small"), groups, strict=True):
+            column.markdown(f"**{label}**")
+            lines = (f"{name} · **{display(value)}**" for name, value in metrics.items())
+            column.caption("  \n".join(lines))
+        if summary.input_metrics["Zero-measurement scans"] is None:
+            st.caption("CSV timestamps describe observed scans. Empty scans require a schedule.")
+        st.markdown("**Per-track summary**")
+        st.caption(
+            "Duration spans the first through final recorded state, including deletion. "
+            "Updates exclude initialization."
+        )
+        st.dataframe(
+            summary.per_track,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "track_id": "Track ID",
+                "first_timestamp": "First timestamp",
+                "final_timestamp": "Final timestamp",
+                "final_state": "Final state",
+                "duration_s": st.column_config.NumberColumn("Duration (s)", format="%.6g"),
+                "ever_confirmed": "Ever confirmed",
+                "initializations": "Initializations",
+                "measurement_updates": "Measurement updates",
+                "coasting_scans": "Coasting scans",
+            },
+        )

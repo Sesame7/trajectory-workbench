@@ -10,6 +10,7 @@ from algorithms.gating import scan_timestamp
 from algorithms.prediction import predict_state, prediction_endpoint_error
 from core.playback import PlaybackState, Timeline, format_timestamp, history_until
 from core.result import AlgorithmResult
+from core.tracking_diagnostics import tracking_diagnostics
 from core.tracking_view import tracker_view
 from data.measurement_csv import MeasurementCSV
 from data.multi_target import MultiTargetScenario
@@ -41,13 +42,20 @@ def trajectory_view(
         source = truth
     complete_tracker = result is not None and result.metadata.get("complete_tracker", False)
     exports = None
+    full_run = None
     if complete_tracker and result is not None and multi_target is not None:
         # Use the scan clock even before any birth or after every track has been deleted.
         source = pd.DataFrame(
             {"track_id": "scans", "timestamp": multi_target.timestamps, "x": 0.0, "y": 0.0}
         )
-        # Serialize the full result outside the fragment so playback ticks reuse these bytes.
+        # Prepare full-run outputs outside the fragment for reuse during playback.
         exports = build_tracker_exports(result)
+        imported = isinstance(multi_target, MeasurementCSV)
+        full_run = tracking_diagnostics(
+            result,
+            explicit_scan_timeline=not imported,
+            import_summary=multi_target.summary if imported else None,
+        )
     timeline = Timeline.from_tracks(source) if source is not None and not source.empty else None
     state_key, mode_key = f"{key}_clock", f"{key}_playback"
     mode_state_key = f"{key}_mode"
@@ -211,7 +219,7 @@ def trajectory_view(
                 )
                 assert timestamp is not None
                 summary = (
-                    "Tracks, metrics and tables show the latest scan."
+                    "Scan results follow playback. Full-run diagnostics are fixed."
                     if complete_tracker
                     else "Gates, metrics and tables show the latest scan."
                     if multi_target is not None
@@ -234,8 +242,8 @@ def trajectory_view(
                 st.toggle("Playback", key=mode_key, on_change=change_mode)
         if multi_target is not None and result is not None and scan_time is not None:
             if view is not None:
-                assert exports is not None
-                tracking_details(multi_target, result, view, exports=exports)
+                assert exports is not None and full_run is not None
+                tracking_details(multi_target, view, exports=exports, full_run=full_run)
             else:
                 assert isinstance(multi_target, MultiTargetScenario)
                 gating_details(multi_target, result, scan_time)

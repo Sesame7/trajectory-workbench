@@ -21,7 +21,8 @@ coverage planning remain available. Coordinates are Cartesian XY in metres.
 - Missed-detection coasting and reacquisition with a configurable synthetic gap.
 - Three-target simulation, Euclidean gating, and greedy/global one-to-one association.
 - Complete multi-target CV tracking from anonymous observations, with initiation,
-  lifecycle, scan playback, full-run CSV downloads and separate synthetic evaluation.
+  lifecycle, scan playback, full-run diagnostics and CSV downloads, and separate
+  synthetic evaluation.
 - Figure-eight detection and lawn-mower coverage of polygons, including holes.
 
 The UI keeps one shell: **Controls → Data / Analysis / Parameters**, the main plot,
@@ -146,10 +147,11 @@ slider and 0.5x/1x/2x/5x speeds use actual timestamps. The absolute timestamp is
 displayed. Pause to seek; stepping also pauses. Playback stops at the end; Play
 then restarts. Changing inputs or running again restores the static view.
 
-The non-blocking Streamlit fragment updates about five times per second. Histories
-share the same cutoff; Metrics and Events/Data/Diagnostics describe the full run,
-except in scan-based multi-target workflows, where they follow the current scan
-(lifecycle events and created/deleted counts accumulate through that scan).
+The non-blocking Streamlit fragment updates about five times per second. In
+scan-based multi-target workflows, scan tables and metrics follow the current scan.
+Lifecycle events and created/deleted counts accumulate through that scan. The
+complete tracker's full-run diagnostics and CSV downloads cover the entire run.
+In other workflows, the result tables and metrics describe the full run.
 Normally the position marker holds the latest original sample. Coasting instead
 follows scheduled estimated states, and prediction starts at the exact playback
 time. Bounds stay fixed during ordinary playback but can expand for predictions.
@@ -341,8 +343,33 @@ history only. Open circles, filled circles and orange diamonds identify Tentativ
 Confirmed and Coasting positions. Association lines connect current pre-update
 predictions to observations. Truth is explicitly labeled evaluation-only. Events
 retains lifecycle transitions through the selected scan; Data shows observations and
-unmatched observations that initiate tracks. Diagnostics retains state/covariance
-history and update kind (`initialized`, `updated`, `prediction_only`).
+unmatched observations that initiate tracks. Diagnostics includes state/covariance
+history through the selected scan and a separate full-run summary.
+
+### Full-run tracker diagnostics
+
+The **Diagnostics** tab shows the same full-run figures throughout playback for both
+complete tracker modes. The summary uses recorded scans, states, events and
+associations, and works with synthetic measurements and CSV inputs without truth.
+
+- **Input:** measurement and scan counts, elapsed time from first to last scan,
+  and min, mean and max for intervals in seconds and measurements per scan.
+  Intervals are differences between consecutive recorded timestamps. Synthetic
+  scans with zero measurements count toward measurements-per-scan statistics.
+  For a measurement CSV, those statistics cover observed scans only and the
+  zero-measurement scan count is N/A. A single scan has no interval statistics.
+- **Tracking:** created/deleted totals, distinct tracks with a confirmation event,
+  deleted tracks without a confirmation event, and the number of reacquisition
+  events. Accepted association count and mean/max pre-update distance (m) come
+  from the assignment history. Distances are N/A when there are no assignments.
+  Runtime (ms) measures the tracker run. These figures describe tracker behavior
+  and do not classify clutter, missed detections or tracking quality.
+- **Per-track summary:** first and final recorded timestamps, final lifecycle state,
+  duration in seconds, whether the track ever confirmed, and counts of initializations,
+  subsequent measurement updates and Coasting rows. Deleted tracks retain their
+  deletion timestamp as the endpoint. Duration describes the recorded track span.
+
+Synthetic truth evaluation remains under the selected scan details.
 
 ### Export complete tracker results
 
@@ -383,7 +410,7 @@ ID-switch and fragmentation metrics are not implemented.
 
 - Multi-target input supports synthetic scans or anonymous measurement CSVs. CSV
   cannot represent zero-detection scans or provide truth evaluation. No geographic
-  projection, live ingestion or real-data diagnostic dashboards.
+  projection or live ingestion.
 - The complete tracker uses Kalman CV, fixed-radius Euclidean gates (not
   covariance-aware/Mahalanobis gates), consecutive-hit confirmation and
   consecutive-miss deletion. No M-of-N confirmation, IMM, JPDA/MHT or EKF/UKF.
