@@ -54,6 +54,25 @@ def test_datetime_timeline_preserves_absolute_timestamp_and_timezone():
     assert len(history_until(track, timestamp)) == 3
 
 
+@pytest.mark.parametrize(
+    "stamps",
+    [
+        [-0.25, 0.1, 0.3, 0.301],
+        pd.Timestamp("2026-02-03T00:00Z") + pd.to_timedelta([0, 297, 16335, 32670], unit="ns"),
+    ],
+)
+def test_stepping_preserves_exact_recorded_timestamps(stamps):
+    track = irregular_track().assign(timestamp=stamps)
+    timeline = Timeline.from_tracks(track)
+    at = 0.0
+    for i, stamp in enumerate(stamps):
+        if i:
+            at = timeline.step(at, 1)
+        assert timeline.timestamp_at(at) == stamp
+        assert len(history_until(track, timeline.timestamp_at(at))) == i + 1
+    assert format_timestamp(0.301) == "0.301 s"
+
+
 def test_shared_clock_slices_staggered_targets_without_connecting_them():
     first = irregular_track()
     second = first.assign(track_id="second", timestamp=first["timestamp"] + 5)

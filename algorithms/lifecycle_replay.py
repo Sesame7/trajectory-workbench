@@ -76,16 +76,18 @@ def replay_association_lifecycle(
     prior_to_lifecycle: dict[str, str] = {}
     lifecycle_to_prior: dict[str, str] = {}
     event_rows = []
+    assignments: dict[Timestamp, list[tuple[str, str]]] = {}
+    for time, prior, observation in visible_pairs[
+        ["timestamp", "track_id", "measurement_id"]
+    ].itertuples(index=False, name=None):
+        if not isinstance(prior, str) or not isinstance(observation, str):
+            raise ValueError("Association IDs must be strings.")
+        assignments.setdefault(time, []).append((prior, observation))
     for timestamp in schedule:
-        scan_pairs = visible_pairs.loc[visible_pairs["timestamp"] == timestamp]
         active_ids = {track.track_id for track in manager.active_tracks}
         hits: dict[str, str] = {}
         births: dict[str, str] = {}
-        for prior_id, measurement_id in zip(
-            scan_pairs["track_id"], scan_pairs["measurement_id"], strict=True
-        ):
-            if not isinstance(prior_id, str) or not isinstance(measurement_id, str):
-                raise ValueError("Association IDs must be strings.")
+        for prior_id, measurement_id in assignments.get(timestamp, ()):
             lifecycle_id = prior_to_lifecycle.get(prior_id)
             if lifecycle_id is None:
                 births[measurement_id] = prior_id

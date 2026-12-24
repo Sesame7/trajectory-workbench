@@ -54,6 +54,7 @@ class LifecycleManager:
         self._next_id = 1
         self._scan_index = -1
         self._tracks: dict[str, TrackLifecycle] = {}
+        self._updated: tuple[TrackLifecycle, ...] = ()
         self._events: list[LifecycleEvent] = []
 
     @property
@@ -63,7 +64,12 @@ class LifecycleManager:
 
     @property
     def active_tracks(self) -> tuple[TrackLifecycle, ...]:
-        return tuple(track for track in self._tracks.values() if track.state != TrackState.DELETED)
+        return tuple(track for track in self._updated if track.state != TrackState.DELETED)
+
+    @property
+    def updated_tracks(self) -> tuple[TrackLifecycle, ...]:
+        """Records touched on the last scan, including tracks deleted on that scan."""
+        return self._updated
 
     @property
     def events(self) -> tuple[LifecycleEvent, ...]:
@@ -109,13 +115,14 @@ class LifecycleManager:
             raise ValueError("Measurement IDs must be non-empty strings.")
         if len(set(observation_ids)) != len(observation_ids):
             raise ValueError("Each measurement may be used only once per scan.")
-        active = {track.track_id for track in self.active_tracks}
-        if not set(matched).issubset(active):
+        active = self.active_tracks
+        if not set(matched).issubset(track.track_id for track in active):
             raise ValueError("Matches must reference active tracks; deleted tracks cannot revive.")
 
         self._scan_index += 1
         event_start = len(self._events)
-        for track in self.active_tracks:
+        updated: list[TrackLifecycle] = []
+        for track in active:
             measurement_id = matched.get(track.track_id)
             if measurement_id is not None:
                 track = replace(
@@ -149,7 +156,7 @@ class LifecycleManager:
                         track = self._transition(track, TrackState.COASTING, "entered coasting")
                     if track.consecutive_misses >= self._max_misses:
                         track = self._transition(track, TrackState.DELETED, "deleted")
-            self._tracks[track.track_id] = track
+            updated.append(track)
 
         for measurement_id in sorted(new_ids):
             track_id = f"track-{self._next_id}"
@@ -158,5 +165,7 @@ class LifecycleManager:
             track = self._transition(track, TrackState.TENTATIVE, "created", measurement_id)
             if self._confirmation_hits == 1:
                 track = self._transition(track, TrackState.CONFIRMED, "confirmed", measurement_id)
-            self._tracks[track_id] = track
+            updated.append(track)
+        self._updated = tuple(updated)
+        self._tracks.update((track.track_id, track) for track in updated)
         return tuple(self._events[event_start:])

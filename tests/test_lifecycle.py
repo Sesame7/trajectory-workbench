@@ -225,3 +225,18 @@ def test_empty_scans_advance_clock_and_snapshots_are_immutable():
         snapshot.__setattr__("state", TrackState.DELETED)
     manager.update({"track-1": "b"})
     assert snapshot.consecutive_hits == 1 and manager.tracks[0].consecutive_hits == 2
+
+
+def test_last_scan_retains_deletions_for_one_update_only():
+    lifecycle = LifecycleManager()
+    lifecycle.update({}, ["m1", "m2"])
+    lifecycle.update({"track-2": "m3"}, ["m4"])
+    assert [track.track_id for track in lifecycle.updated_tracks] == [
+        "track-1",
+        "track-2",
+        "track-3",
+    ]
+    assert [track.track_id for track in lifecycle.active_tracks] == ["track-2", "track-3"]
+    lifecycle.update({})
+    assert [track.track_id for track in lifecycle.updated_tracks] == ["track-2", "track-3"]
+    assert len(lifecycle.tracks) == 3

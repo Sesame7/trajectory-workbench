@@ -92,8 +92,9 @@ def track_measurements(
     event_rows: list[dict[str, object]] = []
     scan_rows: list[dict[str, object]] = []
     predictions, candidates, assignments = [], [], []
+    scan_rows_by_time = measurements.groupby("timestamp", sort=False).indices
     for scan_index, timestamp in enumerate(timestamps):
-        scan = measurements.loc[observation_times == timestamp].sort_values("measurement_id")
+        scan = measurements.iloc[scan_rows_by_time.get(timestamp, [])].sort_values("measurement_id")
         observed = dict(zip(scan["measurement_id"], scan[["x", "y"]].to_numpy(float), strict=True))
         dt = float(seconds[scan_index] - seconds[scan_index - 1]) if scan_index else 0.0
         step_states = {
@@ -136,9 +137,7 @@ def track_measurements(
                     "state": event.state.value,
                 }
             )
-        for track in lifecycle.tracks:
-            if track.last_scan != scan_index:
-                continue
+        for track in lifecycle.updated_tracks:
             state, covariance = step_states[track.track_id]
             if not np.isfinite(state).all() or not np.isfinite(covariance).all():
                 raise ValueError("Tracking exceeds finite state/covariance range.")

@@ -18,6 +18,7 @@ class Timeline:
 
     origin: Timestamp
     samples: tuple[float, ...]
+    timestamps: tuple[Timestamp, ...] = ()
 
     @classmethod
     def from_tracks(cls, tracks: pd.DataFrame) -> Timeline:
@@ -33,7 +34,7 @@ class Timeline:
         first = stamps.iloc[0]
         origin = first if isinstance(first, pd.Timestamp) else float(first)
         seconds = elapsed_seconds(stamps, origin)
-        return cls(origin, tuple(float(value) for value in seconds))
+        return cls(origin, tuple(float(value) for value in seconds), tuple(stamps))
 
     @property
     def duration(self) -> float:
@@ -41,6 +42,11 @@ class Timeline:
 
     def timestamp_at(self, seconds: float) -> Timestamp:
         seconds = min(max(seconds, 0.0), self.duration)
+        # Reconstructing a stepped timestamp from elapsed seconds can round down
+        # by one nanosecond or one float, hiding the sample we just stepped to.
+        index = bisect_left(self.samples, seconds)
+        if self.timestamps and self.samples[index] == seconds:
+            return self.timestamps[index]
         if isinstance(self.origin, pd.Timestamp):
             result = self.origin + pd.Timedelta(seconds=seconds)
             if not isinstance(result, pd.Timestamp):
@@ -80,11 +86,10 @@ def current_positions(history: pd.DataFrame) -> pd.DataFrame:
 
 
 def format_timestamp(timestamp: Timestamp) -> str:
-    return (
-        timestamp.isoformat(sep=" ")
-        if isinstance(timestamp, pd.Timestamp)
-        else f"{timestamp:.2f} s"
-    )
+    if isinstance(timestamp, pd.Timestamp):
+        return timestamp.isoformat(sep=" ")
+    whole, fraction = f"{timestamp:.9f}".split(".")
+    return f"{whole}.{fraction.rstrip('0').ljust(2, '0')} s"
 
 
 @dataclass(frozen=True)

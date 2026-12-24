@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from algorithms.estimation import alpha_beta, estimate_kalman_cv, kalman_ca
-from algorithms.prediction import predict_state, prediction_endpoint_error
+from algorithms.prediction import prediction_endpoint_error, propagate_motion
 from core.result import AlgorithmResult
 from core.track import REQUIRED_COLUMNS, validate_track
 
@@ -73,83 +73,63 @@ def coast_track(
         columns += ["ax", "ay"]
     states = estimate.tracks.loc[:, columns].reset_index(drop=True)
     observation_indices = pd.Index(states["timestamp"]).get_indexer(pd.Index(schedule["timestamp"]))
-    rows: list[pd.DataFrame] = []
-    events: list[dict[str, object]] = []
-    last_observation = 0
-    coast_start: int | None = None
-    max_age = 0.0
-    missing_duration = 0.0
-    endpoint_errors: list[float] = []
-    reacquisition_errors: list[float] = []
+    available = observation_indices >= 0
+    missing = ~available
+    reacquired = available & np.r_[False, missing[:-1]]
+    starts = missing & np.r_[False, available[:-1]]
+    last = np.maximum.accumulate(np.where(available, np.arange(len(seconds)), 0))
+    age = seconds - seconds[last]
 
-    def predicted(reference: float | pd.Timestamp) -> pd.DataFrame:
-        available = states.iloc[[int(observation_indices[last_observation])]]
-        projected = predict_state(available, estimator=estimator, reference_time=reference).tracks
-        assert projected is not None
-        return projected.iloc[[0]].loc[:, columns].copy()
-
-    def event(name: str, row: pd.DataFrame, age: float) -> None:
-        events.append(
-            {
-                "event": name,
-                "timestamp": row["timestamp"].iloc[0],
-                "track_id": row["track_id"].iloc[0],
-                "x": float(row["x"].iloc[0]),
-                "y": float(row["y"].iloc[0]),
-                "coast_age_s": age,
-            }
-        )
-
-    for index, observation_index in enumerate(observation_indices):
-        observation = int(observation_index)
-        age = float(seconds[index] - seconds[last_observation])
-        stamp = schedule["timestamp"].iloc[index]
-        reference = stamp if isinstance(stamp, pd.Timestamp) else float(stamp)
-        if observation < 0:
-            row = predicted(reference)
-            status = "Coasting"
-            if coast_start is None:
-                coast_start = index
-                event("Coast start", row, age)
-            max_age = max(max_age, age)
-        else:
-            row = states.iloc[[observation]].copy()
-            status = "Tracked"
-            if coast_start is not None:
-                error = prediction_endpoint_error(predicted(reference), truth)
-                if error is not None:
-                    endpoint_errors.append(error)
-                error = prediction_endpoint_error(row, truth)
-                if error is not None:
-                    reacquisition_errors.append(error)
-                missing_duration += float(seconds[index] - seconds[coast_start])
-                max_age = max(max_age, age)
-                event("Reacquired / coast end", row, age)
-                status = "Reacquired"
-                coast_start = None
-            last_observation = index
-            age = 0.0
-        row["status"] = status
-        row["coast_age_s"] = age
-        row["measurement_available"] = observation >= 0
-        rows.append(row)
-    if coast_start is not None:
-        missing_duration += float(seconds[-1] - seconds[coast_start])
-        error = prediction_endpoint_error(rows[-1], truth)
-        if error is not None:
-            endpoint_errors.append(error)
-    output = pd.concat(rows, ignore_index=True)
-    # Keep the supplied timestamps' exact dtype/resolution as well as their values.
+    # Each unobserved scan is propagated directly from its last measured state.
+    # Keep the filter updates exactly as estimated on the sparse measurement timeline.
+    output = states.iloc[observation_indices[last]].reset_index(drop=True)
     output["timestamp"] = schedule["timestamp"]
+    motion = ["x", "y", "vx", "vy"]
+    state_columns = columns[2:]
+    if missing.any():
+        output.loc[missing, motion] = propagate_motion(
+            output.loc[missing, state_columns].to_numpy(float), age[missing]
+        )
+    output["status"] = np.select([missing, reacquired], ["Coasting", "Reacquired"], "Tracked")
+    output["coast_age_s"] = age
+    output["measurement_available"] = available
+
+    # On the first returning scan the event records the age BEFORE the update.
+    event_age = age.copy()
+    returns = np.flatnonzero(reacquired)
+    previous = last[returns - 1]
+    event_age[returns] = seconds[returns] - seconds[previous]
+    transitions = starts | reacquired
+    events = output.loc[transitions, ["timestamp", "track_id", "x", "y"]].reset_index(drop=True)
+    events.insert(
+        0, "event", np.where(starts[transitions], "Coast start", "Reacquired / coast end")
+    )
+    events["coast_age_s"] = event_age[transitions]
+
+    endpoint_errors, reacquisition_errors = [], []
+    if truth is not None:
+        projected = output.iloc[returns].copy()
+        projected.loc[:, motion] = propagate_motion(
+            output.iloc[previous][state_columns].to_numpy(float), event_age[returns]
+        )
+        for i, index in enumerate(returns):
+            error = prediction_endpoint_error(projected.iloc[[i]], truth)
+            if error is not None:
+                endpoint_errors.append(error)
+            error = prediction_endpoint_error(output.iloc[[index]], truth)
+            if error is not None:
+                reacquisition_errors.append(error)
+        if missing[-1]:
+            error = prediction_endpoint_error(output.iloc[[-1]], truth)
+            if error is not None:
+                endpoint_errors.append(error)
     return AlgorithmResult(
         tracks=output,
-        events=pd.DataFrame(
-            events, columns=["event", "timestamp", "track_id", "x", "y", "coast_age_s"]
-        ),
+        events=events,
         metrics={
-            "Missing duration (s)": missing_duration,
-            "Missed updates": int(np.count_nonzero(observation_indices < 0)),
-            "Max coast age (s)": max_age,
+            "Missing duration (s)": float(np.diff(seconds)[missing[:-1]].sum()),
+            "Missed updates": int(missing.sum()),
+            "Max coast age (s)": float(event_age.max()),
             "Coasting endpoint error (m)": max(endpoint_errors, default="N/A"),
             "Reacquisition error (m)": max(reacquisition_errors, default="N/A"),
             "Runtime (ms)": (perf_counter() - started) * 1000,

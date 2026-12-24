@@ -35,26 +35,32 @@ def tracking_figure(
                 hovertemplate="%{text}<extra>Truth (evaluation only)</extra>",
             )
         )
-    shown = set()
-    active_ids = set(view.active["track_id"])
-    for identity, group in view.history.groupby("track_id", sort=False):
-        deleted = identity not in active_ids
-        name = "Deleted history" if deleted else "Estimated trails"
+    # Keep a constant number of legend entries and traces even with heavy clutter.
+    # The explicit break after every ID prevents Plotly joining separate tracks.
+    active = view.history["track_id"].isin(view.active["track_id"])
+    for deleted, name, group in (
+        (True, "Deleted history", view.history.loc[~active]),
+        (False, "Estimated trails", view.history.loc[active]),
+    ):
+        if group.empty:
+            continue
+        xs, ys, labels = [], [], []
+        for identity, trail in group.groupby("track_id", sort=False):
+            xs.extend([*trail["x"], None])
+            ys.extend([*trail["y"], None])
+            labels.extend([str(identity)] * len(trail) + [None])
         figure.add_trace(
             go.Scatter(
-                x=group["x"],
-                y=group["y"],
+                x=xs,
+                y=ys,
                 mode="lines",
                 name=name,
-                legendgroup=name,
-                showlegend=name not in shown,
                 line={"color": GRAY if deleted else BLUE, "width": 1 if deleted else 2},
                 opacity=0.3 if deleted else 0.8,
-                text=[str(identity)] * len(group),
+                text=labels,
                 hovertemplate="%{text}<br>X: %{x:.2f} m<br>Y: %{y:.2f} m<extra></extra>",
             )
         )
-        shown.add(name)
     linked = view.matches.merge(
         view.predictions[["track_id", "x", "y"]], on="track_id", validate="one_to_one"
     ).merge(

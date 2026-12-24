@@ -178,6 +178,19 @@ def test_invalid_schedule_parameters_and_intervals():
             generate_missed_detections(missing_start=start, missing_end=end)
 
 
+def test_multiple_gaps_use_the_previous_observation_and_reset_age():
+    frame = pd.DataFrame(
+        {"track_id": "a", "timestamp": [1.0, 3.5, 4.0, 8.0], "x": [0, 5, 6, 14], "y": 0}
+    )
+    timeline = pd.Series([1.0, 1.5, 2.0, 3.5, 4.0, 4.5, 8.0, 8.1, 9.1])
+    result = coast_track(frame, timeline)
+    assert result.events is not None and result.tracks is not None
+    np.testing.assert_allclose(result.events["coast_age_s"], [0.5, 2.5, 0.5, 4.0, 0.1])
+    np.testing.assert_allclose(result.tracks["coast_age_s"], [0, 0.5, 1, 0, 0, 0.5, 0, 0.1, 1.1])
+    assert result.metrics["Missing duration (s)"] == pytest.approx(6.5)
+    assert result.metrics["Max coast age (s)"] == 4
+
+
 def test_plot_and_timeline_reveal_coasting_and_reacquisition_without_future_markers():
     measurements, truth = scenario()
     timestamps = truth["timestamp"]

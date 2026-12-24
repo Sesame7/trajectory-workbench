@@ -10,6 +10,22 @@ from core.result import AlgorithmResult
 from core.track import elapsed_seconds, validate_track
 
 
+def propagate_motion(state: np.ndarray, seconds: np.ndarray) -> np.ndarray:
+    """Propagate one or many [x, y, vx, vy, (ax, ay)] states to the given lags."""
+    dt = seconds[:, None]
+    velocity = state[..., 2:4]
+    with np.errstate(over="ignore", invalid="ignore"):
+        xy = state[..., :2] + dt * velocity
+        if state.shape[-1] == 6:
+            acceleration = state[..., 4:6]
+            xy += 0.5 * dt**2 * acceleration
+            velocity = velocity + dt * acceleration
+        result = np.column_stack((xy, np.broadcast_to(velocity, xy.shape)))
+    if not np.isfinite(result).all():
+        raise ValueError("Prediction exceeds coordinate or timestamp precision/range.")
+    return result
+
+
 def predict_state(
     states: pd.DataFrame,
     *,
@@ -66,11 +82,7 @@ def predict_state(
     origin = sample_time if isinstance(sample_time, pd.Timestamp) else float(sample_time)
     lag = float(elapsed_seconds(pd.Series([reference_time]), origin)[0])
     offsets = np.linspace(0.0, horizon, 51)
-    elapsed = (lag + offsets)[:, None]
-    acceleration = state[4:6] if estimator == "Kalman CA" else np.zeros(2)
-    with np.errstate(over="ignore", invalid="ignore"):
-        xy = state[:2] + elapsed * state[2:4] + 0.5 * elapsed**2 * acceleration
-        velocity = state[2:4] + elapsed * acceleration
+    motion = propagate_motion(state, lag + offsets)
     try:
         stamps = (
             reference_time + pd.to_timedelta(offsets, unit="s")
@@ -81,19 +93,17 @@ def predict_state(
             {
                 "track_id": history["track_id"].iloc[-1],
                 "timestamp": stamps,
-                "x": xy[:, 0],
-                "y": xy[:, 1],
-                "vx": velocity[:, 0],
-                "vy": velocity[:, 1],
+                "x": motion[:, 0],
+                "y": motion[:, 1],
+                "vx": motion[:, 2],
+                "vy": motion[:, 3],
             }
         )
         validate_track(output)
-        if not np.isfinite(velocity).all():
-            raise ValueError("Non-finite propagated velocity.")
     except (ValueError, OverflowError) as exc:
         raise ValueError("Prediction exceeds coordinate or timestamp precision/range.") from exc
     if estimator == "Kalman CA":
-        output["ax"], output["ay"] = acceleration
+        output["ax"], output["ay"] = state[4:6]
     return AlgorithmResult(
         tracks=output,
         metrics={"Prediction horizon (s)": float(horizon)},

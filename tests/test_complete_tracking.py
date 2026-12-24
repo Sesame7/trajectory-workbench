@@ -174,6 +174,15 @@ def test_plot_uses_current_tracker_states_and_links_only(replay):
         )
         links = traces["Associations (prediction → observation)"]
         assert len(links["x"]) == 3 * len(view.matches)
+        for name in ("Estimated trails", "Deleted history"):
+            if name in traces:
+                trail = traces[name]
+                ids = trail["text"]
+                assert ids[-1] is None
+                assert all(
+                    a is None or b is None or a == b for a, b in zip(ids[:-1], ids[1:], strict=True)
+                )
+                assert [x is None for x in trail["x"]] == [label is None for label in ids]
         if time >= 9:
             assert "Deleted history" in traces and not shown
 
