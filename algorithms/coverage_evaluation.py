@@ -8,7 +8,7 @@ from itertools import groupby
 import numpy as np
 import pandas as pd
 import shapely
-from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
@@ -37,6 +37,13 @@ def navigable_area(area: Polygon) -> Polygon:
     return area.buffer(coordinate_tolerance(area), join_style="mitre")
 
 
+def _polygons(geometry: BaseGeometry) -> BaseGeometry:
+    """Discard collapsed lines before the next polygon overlay."""
+    if isinstance(geometry, Polygon | MultiPolygon):
+        return geometry
+    return unary_union([part for part in shapely.get_parts(geometry) if part.area > 0])
+
+
 def _area_only(geometry: BaseGeometry, target: Polygon) -> BaseGeometry:
     """Drop boundary contacts and roundoff slivers from polygon overlays."""
     # Hundreds of abutting swaths can accumulate many sub-ulp cracks. Bound their
@@ -47,18 +54,37 @@ def _area_only(geometry: BaseGeometry, target: Polygon) -> BaseGeometry:
     )
     if geometry.area <= min(tolerance, 1e-9 * target.area):
         return Polygon()
-    if isinstance(geometry, Polygon | MultiPolygon):
-        return geometry
-    return unary_union([part for part in shapely.get_parts(geometry) if part.area > 0])
+    return _polygons(geometry)
+
+
+def working_width(swath_width: float | None, working_radius: float | None) -> float:
+    """Resolve one square-ended strip width or one circular tool radius."""
+    if (swath_width is None) == (working_radius is None):
+        raise ValueError("Specify either swath_width or working_radius.")
+    if working_radius is not None:
+        if (
+            isinstance(working_radius, bool)
+            or not math.isfinite(2 * working_radius)
+            or working_radius <= 0
+        ):
+            raise ValueError("working_radius must be finite and positive.")
+        return 2 * working_radius
+    assert swath_width is not None
+    if isinstance(swath_width, bool) or not math.isfinite(swath_width) or swath_width <= 0:
+        raise ValueError("swath_width must be finite and positive.")
+    return swath_width
 
 
 def evaluate_coverage(
-    area: Polygon, survey_passes: Iterable[LineString], *, swath_width: float
+    area: Polygon,
+    survey_passes: Iterable[LineString],
+    *,
+    swath_width: float | None = None,
+    working_radius: float | None = None,
 ) -> AlgorithmResult:
-    """Buffer each moving pass once. A pass can contain many samples and bends."""
+    """Sweep a square-ended strip or a disc along each moving pass once."""
     validate_area(area)
-    if isinstance(swath_width, bool) or not math.isfinite(swath_width) or swath_width <= 0:
-        raise ValueError("swath_width must be finite and positive.")
+    width = working_width(swath_width, working_radius)
 
     swaths: deque[BaseGeometry] = deque()
     for line in survey_passes:
@@ -71,17 +97,23 @@ def evaluate_coverage(
             or line.length <= 0
         ):
             raise ValueError("Each survey pass must be a finite XY LineString of positive length.")
-        swaths.append(line.buffer(swath_width / 2, cap_style="square"))
+        if working_radius is None:
+            swaths.append(line.buffer(width / 2, cap_style="square"))
+        else:
+            swaths.append(line.buffer(working_radius, quad_segs=64, cap_style="round"))
 
     # Merge neighboring groups in pairs instead of overlaying each new pass on
     # an ever larger polygon. A location covered by both groups is a repeat.
+    # Snap only at coordinate roundoff scale. The nearly coincident sides of
+    # rotated, abutting capsules can otherwise swallow an entire neighbouring pass.
+    grid = 8 * math.ulp(max(map(abs, area.bounds)))
     overlaps: list[BaseGeometry] = []
     while len(swaths) > 1:
         first, second = swaths.popleft(), swaths.popleft()
-        overlap = first.intersection(second)
+        overlap = first.intersection(second, grid_size=grid)
         if overlap.area > 0:
-            overlaps.append(overlap)
-        swaths.append(first.union(second))
+            overlaps.append(_polygons(overlap))
+        swaths.append(_polygons(first.union(second, grid_size=grid)))
 
     footprint = swaths[0] if swaths else Polygon()
     covered = _area_only(footprint.intersection(area), area)
@@ -89,7 +121,7 @@ def evaluate_coverage(
     if uncovered.is_empty:
         covered = area
     # Union overlaps so an area visited by three or more passes still counts once.
-    repeated = _area_only(unary_union(overlaps).intersection(area), area)
+    repeated = _area_only(shapely.union_all(overlaps, grid_size=grid).intersection(area), area)
     covered_area = min(covered.area, area.area)
     repeated_area = min(repeated.area, covered_area)
     return AlgorithmResult(
@@ -101,6 +133,7 @@ def evaluate_coverage(
             "Repeated coverage (%)": 100 * (repeated_area / area.area),
         },
         geometry={"swath": covered, "uncovered": uncovered, "repeated": repeated},
+        metadata={"swath_width_m": width, "working_radius_m": working_radius},
     )
 
 
@@ -132,7 +165,11 @@ def segment_pass_ids(route: pd.DataFrame) -> list[str]:
 
 
 def evaluate_coverage_route(
-    area: Polygon, route: pd.DataFrame, *, swath_width: float
+    area: Polygon,
+    route: pd.DataFrame,
+    *,
+    swath_width: float | None = None,
+    working_radius: float | None = None,
 ) -> AlgorithmResult:
     """Use the same full-run distance, timing and footprint model for plan and log."""
     seconds = validate_track(route)
@@ -143,7 +180,15 @@ def evaluate_coverage_route(
     distance = survey_length + transit_length
     if not math.isfinite(distance):
         raise ValueError("Route length must be finite. Check the XY coordinates in metres.")
-    coverage = evaluate_coverage(area, survey.geoms, swath_width=swath_width)
+    coverage = evaluate_coverage(
+        area, survey.geoms, swath_width=swath_width, working_radius=working_radius
+    )
+    path = LineString(xy) if distance else LineString()
+    if working_radius is not None:
+        centre = path if distance else Point(xy[0])
+        coverage.metrics["Minimum clearance (m)"] = (
+            centre.distance(area.boundary) if area.covers(centre) else 0.0
+        )
     if "pass_id" not in route:
         coverage.metrics["Repeated coverage area (m²)"] = "N/A"
         coverage.metrics["Repeated coverage (%)"] = "N/A"
@@ -162,14 +207,14 @@ def evaluate_coverage_route(
         },
         geometry={
             "area": area,
-            "path": LineString(xy) if distance else LineString(),
+            "path": path,
             "sweeps": survey,
             "transits": transit,
             **coverage.geometry,
         },
         metadata={
-            "swath_width_m": swath_width,
-            "coverage": "Square-ended survey swaths clipped to the target. Transit is excluded.",
+            **coverage.metadata,
+            "coverage": "Survey passes clipped to the target. Transit is excluded.",
             "repeated_coverage": "Area swept by two or more passes, counted once.",
             "percentage_bases": "Target area for coverage. Full route length for survey distance.",
         },
@@ -208,7 +253,13 @@ def compare_coverage(plan: AlgorithmResult, recording: pd.DataFrame) -> Algorith
         or "swath_width_m" not in plan.metadata
     ):
         raise ValueError("Comparison requires a completed polygon coverage plan.")
-    actual = evaluate_coverage_route(area, recording, swath_width=plan.metadata["swath_width_m"])
+    radius = plan.metadata.get("working_radius_m")
+    actual = evaluate_coverage_route(
+        area,
+        recording,
+        swath_width=plan.metadata["swath_width_m"] if radius is None else None,
+        working_radius=radius,
+    )
     planned, recorded = plan.geometry["swath"], actual.geometry["swath"]
     actual.geometry.update(
         planned_sweeps=plan.geometry["sweeps"],
@@ -219,6 +270,9 @@ def compare_coverage(plan: AlgorithmResult, recording: pd.DataFrame) -> Algorith
     )
     actual.events, outside = _outside_segments(area, recording)
     actual.geometry["outside"] = outside
+    if clearance := plan.metadata.get("clearance_m"):
+        measured = float(actual.metrics["Minimum clearance (m)"])
+        actual.metadata["clearance_met"] = measured + coordinate_tolerance(area) >= clearance
     actual.metrics.update(
         {
             "Plan only (m²)": actual.geometry["missed"].area,

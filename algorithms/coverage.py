@@ -17,10 +17,16 @@ from algorithms.coverage_evaluation import (
     evaluate_coverage_route,
     navigable_area,
     validate_area,
+    working_width,
 )
 from core.result import AlgorithmResult
 
-__all__ = ["evaluate_coverage", "optimize_sweep_angle", "plan_lawn_mower_coverage"]
+__all__ = [
+    "disc_centre_area",
+    "evaluate_coverage",
+    "optimize_sweep_angle",
+    "plan_lawn_mower_coverage",
+]
 
 type XY = tuple[float, float]
 
@@ -106,17 +112,73 @@ def _align_lane_edges(area: Polygon, first_y: float, spacing: float) -> Polygon:
     return aligned if isinstance(aligned, Polygon) and aligned.is_valid else area
 
 
-def _validate_planning(
-    area: Polygon, spacing: float, swath_width: float | None, angle_degrees: float, speed: float
-) -> float:
+def disc_centre_area(area: Polygon, radius: float) -> Polygon:
+    """Conservative centre limits with straight edges around re-entrant corners."""
     validate_area(area)
-    width = spacing if swath_width is None else swath_width
-    for name, value in (("spacing", spacing), ("swath_width", width), ("speed", speed)):
+    working_width(None, radius)
+    # Mitred corners avoid chords cutting into the required radius around holes.
+    inset = area.buffer(-radius, join_style="mitre")
+    if inset.is_empty:
+        raise ValueError("No room for the disc centre. Reduce the working radius.")
+    if not isinstance(inset, Polygon):
+        raise ValueError(
+            "The disc cannot pass between disconnected regions. Reduce the working radius."
+        )
+    return inset
+
+
+def _lane_grid(area: Polygon, spacing: float, inset: bool) -> tuple[float, float, int]:
+    """Use fixed pitch normally. Inside an inset, fit the outer lanes to flat edges."""
+    _, ymin, _, ymax = area.bounds
+    height = ymax - ymin
+    tolerance = coordinate_tolerance(area)
+    intervals = (height - tolerance) / spacing
+    if intervals > 2000:
+        raise ValueError("Spacing creates over 2,000 lanes. Increase the lane spacing.")
+    if not inset:
+        rows = max(1, math.ceil(intervals))
+        return (ymin + ymax - (rows - 1) * spacing) / 2, spacing, rows
+
+    # A lane at a pointed extremum would be a single point. Leave half a pitch
+    # there. At a flat edge the disc can work right up to the target boundary.
+    y = np.asarray(area.exterior.coords)[:, 1]
+
+    def margin(edge: float) -> float:
+        on_edge = np.abs(y - edge) <= tolerance
+        return 0.0 if np.any(on_edge[:-1] & on_edge[1:]) else 0.5
+
+    lower, upper = margin(ymin), margin(ymax)
+    gaps = math.ceil(intervals - lower - upper)
+    if gaps <= 0:
+        return (ymin + ymax) / 2, spacing, 1
+    if gaps >= 2000:
+        raise ValueError("Spacing creates over 2,000 lanes. Increase the lane spacing.")
+    pitch = height / (gaps + lower + upper)
+    return ymin + lower * pitch, pitch, gaps + 1
+
+
+def _validate_planning(
+    area: Polygon,
+    spacing: float,
+    swath_width: float | None,
+    working_radius: float | None,
+    angle_degrees: float,
+    speed: float,
+    keep_disc_inside: bool,
+    return_to_start: bool,
+) -> float | None:
+    validate_area(area)
+    for name, value in (("spacing", spacing), ("speed", speed)):
         if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
             raise ValueError(f"{name} must be finite and positive.")
     if isinstance(angle_degrees, bool) or not math.isfinite(angle_degrees):
         raise ValueError("angle_degrees must be finite.")
-    return width
+    if not isinstance(keep_disc_inside, bool) or not isinstance(return_to_start, bool):
+        raise ValueError("keep_disc_inside and return_to_start must be booleans.")
+    if swath_width is None and working_radius is None:
+        return spacing
+    working_width(swath_width, working_radius)
+    return swath_width
 
 
 def plan_lawn_mower_coverage(
@@ -124,26 +186,36 @@ def plan_lawn_mower_coverage(
     *,
     spacing: float = 10.0,
     swath_width: float | None = None,
+    working_radius: float | None = None,
+    keep_disc_inside: bool = True,
+    return_to_start: bool = False,
     angle_degrees: float = 0.0,
     speed: float = 5.0,
 ) -> AlgorithmResult:
-    """Plan parallel lanes centred across the rotated bounds of one polygon.
+    """Plan alternating survey lanes, optionally returning along a transit route.
 
-    Swath width affects coverage only and defaults to spacing when omitted.
+    Strip width defaults to spacing. A contained disc instead uses spacing as
+    an upper bound and restricts all travel to the inset polygon.
     """
-    width = _validate_planning(area, spacing, swath_width, angle_degrees, speed)
+    swath_width = _validate_planning(
+        area,
+        spacing,
+        swath_width,
+        working_radius,
+        angle_degrees,
+        speed,
+        keep_disc_inside,
+        return_to_start,
+    )
+    clearance = working_radius if keep_disc_inside else None
+    domain = disc_centre_area(area, clearance) if clearance is not None else area
     centroid = area.centroid
     origin = (centroid.x, centroid.y)
     angle = angle_degrees % 180
-    rotated = affinity.rotate(area, -angle, origin=origin)
-    xmin, ymin, xmax, ymax = rotated.bounds
-    # Avoid an extra boundary lane when rotation perturbs an exact spacing multiple.
-    lanes = (ymax - ymin - coordinate_tolerance(rotated)) / spacing
-    if lanes > 2000:
-        raise ValueError("Spacing creates over 2,000 lanes. Increase the lane spacing.")
-    rows = max(1, math.ceil(lanes))
-    first_y = (ymin + ymax - (rows - 1) * spacing) / 2
-    rotated = _align_lane_edges(rotated, first_y, spacing)
+    rotated = affinity.rotate(domain, -angle, origin=origin)
+    xmin, _, xmax, _ = rotated.bounds
+    first_y, pitch, rows = _lane_grid(rotated, spacing, clearance is not None)
+    rotated = _align_lane_edges(rotated, first_y, pitch)
     router = _TransitRouter(rotated)
     margin = max(xmax - xmin, 1.0)
     pass_ids: list[str] = []
@@ -151,7 +223,7 @@ def plan_lawn_mower_coverage(
     route: list[XY] = []
     lane_positions = []
     for row in range(rows):
-        y = first_y + row * spacing
+        y = first_y + row * pitch
         scan = LineString([(xmin - margin, y), (xmax + margin, y)])
         parts = _line_parts(rotated.intersection(scan))
         # A lane coincident with an obstacle edge may be split at its vertices.
@@ -177,6 +249,11 @@ def plan_lawn_mower_coverage(
             lane_positions.append(y)
     if not route:
         raise ValueError("No survey passes intersect the area at this spacing and angle.")
+    last_pass_end = len(route) - 1
+    if return_to_start:
+        connection = router.connect(route[-1], route[0])
+        route.extend(connection[1:])
+        pass_ids.extend([""] * (len(connection) - 1))
     path = affinity.rotate(LineString(route), angle, origin=origin)
     xy = np.asarray(path.coords)
     distances = np.r_[0, np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))]
@@ -189,13 +266,24 @@ def plan_lawn_mower_coverage(
             "pass_id": pass_ids,
         }
     )
-    plan = evaluate_coverage_route(area, tracks, swath_width=width)
+    plan = evaluate_coverage_route(
+        area, tracks, swath_width=swath_width, working_radius=working_radius
+    )
+    if clearance is not None:
+        measured = float(plan.metrics["Minimum clearance (m)"])
+        if measured + coordinate_tolerance(area) < clearance:
+            raise ValueError("Route comes too close to a boundary. Try another sweep angle.")
+    if return_to_start and last_pass_end < len(route) - 1:
+        plan.geometry["return_path"] = LineString(xy[last_pass_end:])
     plan.metadata.update(
         lane_positions_m=lane_positions,
-        spacing_m=spacing,
+        spacing_m=pitch,
+        requested_spacing_m=spacing,
+        clearance_m=clearance or 0.0,
+        return_to_start=return_to_start,
         angle_degrees=angle,
         speed_m_s=speed,
-        assumptions="Point vehicle. Boundary travel allowed. No turn radius or clearance.",
+        assumptions="Constant speed. Instant heading changes. No turn radius.",
     )
     return plan
 
@@ -216,6 +304,9 @@ def optimize_sweep_angle(
     *,
     spacing: float = 10.0,
     swath_width: float | None = None,
+    working_radius: float | None = None,
+    keep_disc_inside: bool = True,
+    return_to_start: bool = False,
     angle_degrees: float = 0.0,
     speed: float = 5.0,
     minimum_coverage: float = 98.0,
@@ -225,7 +316,16 @@ def optimize_sweep_angle(
     Evaluate a bounded set of directions with the same planner. If none reaches
     the target, minimise the shortfall first. Never tune against a recording.
     """
-    width = _validate_planning(area, spacing, swath_width, angle_degrees, speed)
+    swath_width = _validate_planning(
+        area,
+        spacing,
+        swath_width,
+        working_radius,
+        angle_degrees,
+        speed,
+        keep_disc_inside,
+        return_to_start,
+    )
     if isinstance(minimum_coverage, bool) or not 0 <= minimum_coverage <= 100:
         raise ValueError("Minimum coverage must be between 0 and 100 percent.")
 
@@ -235,7 +335,14 @@ def optimize_sweep_angle(
     for angle in _candidate_angles(area, angle_degrees):
         try:
             plan = plan_lawn_mower_coverage(
-                area, spacing=spacing, swath_width=width, angle_degrees=angle, speed=speed
+                area,
+                spacing=spacing,
+                swath_width=swath_width,
+                working_radius=working_radius,
+                keep_disc_inside=keep_disc_inside,
+                return_to_start=return_to_start,
+                angle_degrees=angle,
+                speed=speed,
             )
         except ValueError as exc:
             # The lane limit and clipping depend on the direction.
