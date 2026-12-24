@@ -161,7 +161,7 @@ def test_exported_plan_round_trips_passes_around_an_obstacle(angle):
     assert content.startswith(b"track_id,timestamp,x,y,pass_id\r\n")
     assert_frame_equal(load_csv_trajectory(content), plan.tracks.drop(columns="pass_id"))
     route = load_coverage_csv(content)
-    assert_frame_equal(route, plan.tracks)
+    assert_frame_equal(route, plan.tracks, check_exact=True)
     actual = compare_coverage(plan, route)
     for key, value in plan.metrics.items():
         assert actual.metrics[key] == pytest.approx(value)

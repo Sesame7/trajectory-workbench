@@ -1,6 +1,8 @@
 import pandas as pd
 import pytest
+from pandas.testing import assert_frame_equal
 
+from data.csv_export import trajectory_csv
 from data.csv_import import load_csv_trajectory
 
 HEADER = "track_id,timestamp,x,y\n"
@@ -85,3 +87,19 @@ def test_invalid_csv_has_actionable_errors(content, message):
 def test_non_utf8_csv_is_rejected():
     with pytest.raises(ValueError, match="UTF-8"):
         load_csv_trajectory(b"\xff\xfe")
+
+
+@pytest.mark.parametrize(
+    "times",
+    [
+        ("0.1", "0.10000000000000002"),
+        ("2026-02-01T08:00:00+08:00", "2026-02-01T00:00:00.000000297Z"),
+    ],
+)
+def test_trajectory_download_round_trip_preserves_precise_samples_and_quoted_ids(times):
+    rows = "".join(f'"001,007",{time},0.10000000000000002,-2\n' for time in times)
+    track = load_csv_trajectory((HEADER + rows).encode())
+    assert track.x.iloc[0] == 0.10000000000000002
+    content = trajectory_csv(track.assign(velocity=1.0))
+    assert content.startswith(b'track_id,timestamp,x,y\r\n"001,007"')
+    assert_frame_equal(load_csv_trajectory(content), track, check_exact=True)

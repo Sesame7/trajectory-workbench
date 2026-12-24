@@ -52,6 +52,9 @@ def _parse_timestamps(stamps: pd.Series) -> pd.Series:
     numeric = pd.to_numeric(stamps, errors="coerce")
     assert isinstance(numeric, pd.Series)
     if numeric.notna().all():
+        # to_numeric detects the mode but can round adjacent float timestamps together.
+        if pd.api.types.is_float_dtype(numeric):
+            numeric = stamps.astype(float)
         if not np.isfinite(numeric.to_numpy(dtype=float)).all():
             raise ValueError("Numeric timestamps must be finite seconds.")
         return numeric
@@ -72,11 +75,14 @@ def _parse_timestamps(stamps: pd.Series) -> pd.Series:
 
 def _parse_coordinates(frame: pd.DataFrame) -> None:
     for column in ("x", "y"):
-        values = pd.to_numeric(frame[column], errors="coerce")
+        message = f"Column '{column}' must contain finite numeric coordinates (metres)."
+        try:
+            values = frame[column].astype(float)
+        except ValueError as exc:
+            raise ValueError(message) from exc
         assert isinstance(values, pd.Series)
-        values = values.astype(float)
         if not np.isfinite(values.to_numpy()).all():
-            raise ValueError(f"Column '{column}' must contain finite numeric coordinates (metres).")
+            raise ValueError(message)
         frame[column] = values
 
 

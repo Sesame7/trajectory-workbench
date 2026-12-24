@@ -7,6 +7,7 @@ from shapely.geometry import Polygon
 
 from algorithms.coverage_evaluation import validate_area
 from core.track import REQUIRED_COLUMNS
+from data.csv_export import csv_bytes
 
 
 def load_polygon_wkt(text: str) -> Polygon:
@@ -22,5 +23,4 @@ def load_polygon_wkt(text: str) -> Polygon:
 
 def coverage_route_csv(route: pd.DataFrame) -> bytes:
     """Keep pass labels on the samples ending each survey segment."""
-    columns = [*REQUIRED_COLUMNS, "pass_id"]
-    return route.loc[:, columns].to_csv(index=False, lineterminator="\r\n").encode("utf-8")
+    return csv_bytes(route, [*REQUIRED_COLUMNS, "pass_id"])
