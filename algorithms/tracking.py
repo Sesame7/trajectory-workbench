@@ -164,9 +164,12 @@ def track_measurements(
                 }
             )
         motion = {track.track_id: step_states[track.track_id] for track in lifecycle.active_tracks}
-        predictions.append(predicted.assign(scan_index=scan_index))
-        candidates.append(gate.events.assign(scan_index=scan_index))
-        assignments.append(association.events.assign(scan_index=scan_index))
+        if not predicted.empty:
+            predictions.append(predicted.assign(scan_index=scan_index))
+        if not gate.events.empty:
+            candidates.append(gate.events.assign(scan_index=scan_index))
+        if not association.events.empty:
+            assignments.append(association.events.assign(scan_index=scan_index))
         scan_rows.append(
             {
                 "timestamp": timestamp,

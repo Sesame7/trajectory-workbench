@@ -146,6 +146,17 @@ def test_metrics_use_explicit_truth_and_do_not_drive_estimates(estimator):
     assert missing.tracks is not None
     assert_frame_equal(result.tracks[STATE], missing.tracks[STATE])
     assert all(missing.metrics[name] == "N/A" for name in ERROR_METRICS)
+    measured = track[["x", "y"]].to_numpy()
+    residuals = measured - track[["x_true", "y_true"]].to_numpy()
+    assert result.metrics["Measurement RMSE (m)"] == pytest.approx(
+        np.sqrt(np.mean(np.sum(residuals**2, axis=1)))
+    )
+    corrections = np.linalg.norm(missing.tracks[["x", "y"]].to_numpy() - measured, axis=1)
+    assert missing.metrics["Mean correction (m)"] == pytest.approx(corrections.mean())
+    assert missing.metrics["Max correction (m)"] == pytest.approx(corrections.max())
+    assert missing.metrics["Mean estimated speed (m/s)"] == pytest.approx(
+        np.linalg.norm(missing.tracks[["vx", "vy"]].to_numpy(), axis=1).mean()
+    )
     partial = estimator(track.drop(columns=["vx_true", "vy_true"]))
     assert partial.metrics["Velocity RMSE (m/s)"] == "N/A"
     assert partial.metrics["Position RMSE (m)"] == result.metrics["Position RMSE (m)"]

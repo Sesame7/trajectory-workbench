@@ -73,7 +73,10 @@ def scan_coordinates(frame: pd.DataFrame, identity: str) -> np.ndarray:
 
 
 def validate_scan_timestamps(*frames: pd.DataFrame) -> None:
-    stamps = pd.concat([frame["timestamp"] for frame in frames])
+    times = [frame["timestamp"] for frame in frames if not frame.empty]
+    if not times:
+        return
+    stamps = pd.concat(times)
     assert isinstance(stamps, pd.Series)
     stamps = stamps.drop_duplicates()
     if len(stamps) > 1:

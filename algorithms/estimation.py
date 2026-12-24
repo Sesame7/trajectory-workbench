@@ -7,7 +7,7 @@ import pandas as pd
 
 from algorithms.filtering import kalman_cv, update_position
 from core.result import AlgorithmResult
-from core.track import REQUIRED_COLUMNS, validate_track
+from core.track import REQUIRED_COLUMNS, position_rmse, validate_track
 
 ESTIMATORS = ("Alpha-Beta", "Kalman CV", "Kalman CA")
 
@@ -39,10 +39,21 @@ def _with_state_metrics(track: pd.DataFrame, result: AlgorithmResult) -> Algorit
         errors = np.linalg.norm(output[columns].to_numpy(float) - truth, axis=1)
         metrics[label] = float(np.sqrt(np.mean(errors**2)))
         if columns == ["x", "y"]:
+            metrics["Measurement RMSE (m)"] = position_rmse(track[columns].to_numpy(float), truth)
             metrics["Mean position error (m)"] = float(errors.mean())
             metrics["Max position error (m)"] = float(errors.max())
+    if len(track) and metrics["Position RMSE (m)"] == "N/A":
+        xy = ["x", "y"]
+        corrections = np.linalg.norm(output[xy].to_numpy(float) - track[xy].to_numpy(float), axis=1)
+        metrics["Mean correction (m)"] = float(corrections.mean())
+        metrics["Max correction (m)"] = float(corrections.max())
+        metrics["Mean estimated speed (m/s)"] = float(np.hypot(output["vx"], output["vy"]).mean())
     result.metrics = metrics
-    result.metadata["metrics"] = "Position and velocity errors over all samples."
+    result.metadata["metrics"] = (
+        "Corrections are distances from measurements to estimates."
+        if "Mean correction (m)" in metrics
+        else "Position and velocity errors over all samples."
+    )
     return result
 
 
