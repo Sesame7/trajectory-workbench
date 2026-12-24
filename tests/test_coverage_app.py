@@ -2,6 +2,7 @@ import json
 from io import BytesIO
 from types import SimpleNamespace
 
+import pytest
 import streamlit as st
 from pandas.testing import assert_frame_equal
 from streamlit.testing.v1 import AppTest
@@ -13,6 +14,45 @@ from tests.helpers import APP, choose_source, widget
 
 def plot(app):
     return json.loads(app.get("plotly_chart")[0].proto.spec)
+
+
+@pytest.fixture
+def downloads(monkeypatch):
+    files: list[bytes] = []
+    download_button = st.download_button
+
+    def capture(label, data, **kwargs):
+        assert kwargs["file_name"] == "coverage_route.csv"
+        files.append(data)
+        return download_button(label, data, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", capture)
+    return files
+
+
+def test_turn_diagnostics_reuse_the_plan_without_moving_the_playback_cursor(downloads):
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "Rectangle")
+    widget(app.button, "Run").click().run()
+    assert widget(app.number_input, "Turn radius (m)").value is None
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    original = app.dataframe[0].value
+    run_id = app.session_state["run_id"]
+    widget(app.number_input, "Turn radius (m)").set_value(5.0).run()
+    assert app.success and "14" in app.success[0].value
+    widget(app.number_input, "Turn radius (m)").set_value(6.0).run()
+    assert not app.exception and not app.error
+    assert "14 of 14" in app.warning[0].value
+    conflicts = next(df.value for df in app.dataframe if "Issue" in df.value)
+    assert len(conflicts) == 14
+    assert app.session_state["run_id"] == run_id
+    assert widget(app.slider, "Timeline (elapsed seconds)").value == 24
+    assert_frame_equal(original, app.dataframe[0].value)
+    assert downloads and len(set(downloads)) == 1
+    widget(app.number_input, "Lane spacing (m)").set_value(11.0).run()
+    assert not app.metric and not app.toggle and not app.warning
+    assert "Turn radius (m)" not in {w.label for w in app.number_input}
 
 
 def test_irregular_site_controls_and_contour_playback():
@@ -86,16 +126,7 @@ def test_apply_validates_the_editor_draft_before_replacing_a_completed_run(monke
     assert widget(app.text_area, "Polygon WKT (m)").value != wkt
 
 
-def test_example_maps_use_the_right_clock_and_full_run_footprints(monkeypatch):
-    downloads: list[bytes] = []
-    download_button = st.download_button
-
-    def capture(label, data, **kwargs):
-        assert kwargs["file_name"] == "coverage_route.csv"
-        downloads.append(data)
-        return download_button(label, data, **kwargs)
-
-    monkeypatch.setattr(st, "download_button", capture)
+def test_example_maps_use_the_right_clock_and_full_run_footprints(downloads):
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     choose_source(app, "Rectangle")
     widget(app.selectbox, "Coverage evaluation").select("Example recording").run()

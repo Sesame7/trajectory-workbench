@@ -9,8 +9,8 @@ Use a compact, data-first workbench for Cartesian XY in metres.
   the source changes. Explain units and significant behavior next to the control.
 - Label the input preview and completed results. Changing data, analysis or
   model parameters clears results, downloads and playback. Changing a display
-  layer or prediction horizon reuses the run. A different time source resets
-  playback.
+  layer, checking a turn radius or adjusting a prediction horizon reuses the
+  run. A different time source resets playback.
 - Keep the equal-scale XY plot primary. Use muted measurements, blue results,
   dashed predictions and dark reference truth. Pair color with symbols, line
   styles or labels for events and states. Keep truth separate from tracker output.

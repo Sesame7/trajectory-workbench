@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from algorithms.coverage_evaluation import segment_pass_ids
+from algorithms.coverage_turns import check_turn_radius
 from core.result import AlgorithmResult
 from data.coverage import coverage_route_csv
 from data.csv_import import load_coverage_csv
@@ -242,7 +243,46 @@ def _coverage_metrics(plan: AlgorithmResult, recording: AlgorithmResult | None) 
         )
 
 
+@st.fragment
+def _turn_check(plan: AlgorithmResult) -> None:
+    with st.container(horizontal=True, vertical_alignment="center"):
+        radius = st.number_input(
+            "Turn radius (m)",
+            min_value=0.01,
+            value=None,
+            step=0.5,
+            placeholder="Optional",
+            width=170,
+        )
+        st.caption(
+            "Test tangent arcs on the plan, including transit. Start and finish are stops. "
+            "Playback, coverage and CSV keep the original route."
+        )
+    if radius is None:
+        return
+    turns = check_turn_radius(plan, radius)
+    if turns.empty:
+        st.caption("The route has no turns.")
+        return
+    conflicts = turns.loc[turns["Issue"] != ""]
+    if conflicts.empty:
+        st.success(f"All turns fit a radius of {radius:g} m ({len(turns)} checked).")
+        return
+    st.warning(f"Turn conflicts at {radius:g} m · {len(conflicts)} of {len(turns)}")
+    st.dataframe(
+        conflicts,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            key: st.column_config.NumberColumn(format="%.2f")
+            for key in ("Time (s)", "X (m)", "Y (m)", "Turn (°)")
+        },
+    )
+    st.caption("Times refer to the original plan. Positive angles turn left.")
+
+
 def _diagnostics(plan: AlgorithmResult, recording: AlgorithmResult | None) -> None:
+    _turn_check(plan)
     search = plan.metadata.get("angle_search")
     if search:
         st.markdown("**Sweep angles**")
