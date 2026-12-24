@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from algorithms.coverage_playback import PlanPlayback
 from algorithms.prediction import predict_state, prediction_endpoint_error
 from core.playback import PlaybackState, Timeline, Timestamp, format_timestamp, scan_timestamp
 from core.result import AlgorithmResult
@@ -38,6 +39,11 @@ def _clock() -> PlaybackState:
     return st.session_state["trajectory_clock"]
 
 
+def pause_playback() -> None:
+    """Keep an editing dialog from competing with an automatic playback tick."""
+    st.session_state["trajectory_clock"] = _clock().pause(perf_counter())
+
+
 def _toggle_mode() -> None:
     st.session_state["trajectory_mode"] = st.session_state["trajectory_playback"]
     st.session_state["trajectory_clock"] = _clock().seek(0.0)
@@ -65,7 +71,14 @@ def _change_speed() -> None:
     )
 
 
-def _controls(timeline: Timeline, stamp: Timestamp | None, precision: int, summary: str) -> None:
+def _controls(
+    timeline: Timeline,
+    stamp: Timestamp | None,
+    precision: int,
+    summary: str,
+    *,
+    progress: str | None = None,
+) -> None:
     if not timeline.duration:
         st.caption(f"Timestamp: {format_timestamp(timeline.origin)}")
         return
@@ -108,6 +121,8 @@ def _controls(timeline: Timeline, stamp: Timestamp | None, precision: int, summa
             label_visibility="collapsed",
             on_change=_change_speed,
         )
+        if progress:
+            st.caption(progress)
     # Keep the live slider separate so timer updates cannot be echoed back as seeks.
     key = "trajectory_live_time" if clock.playing else "trajectory_time"
     st.session_state[key] = clock.position
@@ -123,7 +138,7 @@ def _controls(timeline: Timeline, stamp: Timestamp | None, precision: int, summa
         disabled=clock.playing,
     )
     stepped = timeline.samples[bisect_left(timeline.samples, clock.position)] == clock.position
-    if stepped:
+    if stepped and not progress:
         cursor = format_timestamp(stamp)
     elif isinstance(stamp, pd.Timestamp):
         cursor = stamp.isoformat(sep=" ", timespec="milliseconds" if precision <= 3 else "auto")
@@ -192,8 +207,11 @@ def trajectory_view(data: Inputs, analysis: Analysis, run: Run | None) -> None:
     """Render the current frame without rerunning an algorithm or rebuilding exports."""
     result = run.result if run else None
     difference = False
+    survey = None
     if data.area is not None and run and result:
         result, difference = coverage_map(result, run.execution)
+        if result is run.result:
+            survey = PlanPlayback(result)
     revision = (
         analysis.signature(data),
         st.session_state.get("run_id") if run else None,
@@ -262,11 +280,13 @@ def trajectory_view(data: Inputs, analysis: Analysis, run: Run | None) -> None:
                 ).tracks
             except ValueError as exc:
                 st.error(str(exc))
+        frame = survey.at(clock.position) if survey and stamp is not None else None
         _plot(
             trajectory_figure(
                 data.track,
                 area=data.area,
                 coverage_difference=difference,
+                survey_frame=frame,
                 result=result,
                 comparison=run.comparison if run else None,
                 function=analysis.function,
@@ -275,14 +295,19 @@ def trajectory_view(data: Inputs, analysis: Analysis, run: Run | None) -> None:
                 truth=data.truth,
             )
         )
-        if data.area is not None:
-            motion = "Constant plan speed" if run and result is run.result else "Recorded samples"
-            summary = f"{motion} · Full-run footprints and metrics"
+        progress = None
+        if frame is not None and data.area is not None:
+            covered = frame.covered.area
+            percent = 100 * covered / data.area.area
+            progress = f"**{percent:.2f}%** · {covered:,.1f} m² covered · {frame.phase}"
+            summary = "Constant plan speed · Full-run metrics"
+        elif data.area is not None:
+            summary = "Recorded samples · Full-run footprints and metrics"
         elif (data.truth is not None and result) or prediction is not None:
             summary = "Latest estimate · Full-run metrics"
         else:
             summary = "Latest sample · Full-run statistics"
-        _controls(timeline, stamp, precision, summary)
+        _controls(timeline, stamp, precision, summary, progress=progress)
         if data.truth is not None and result and result.tracks is not None:
             _coast_status(result.tracks, stamp)
         if prediction is not None:

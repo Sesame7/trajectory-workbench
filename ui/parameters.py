@@ -206,13 +206,20 @@ def _trajectory(data: Inputs) -> Analysis:
 
 def parameters(data: Inputs, workspace: str) -> Analysis | None:
     if workspace == "Coverage":
-        params = coverage_parameters()
-        if data.ready and data.area is not None and params.get("keep_disc_inside"):
+        area = data.area
+        params = coverage_parameters(
+            can_detour=area is not None and not area.equals(area.convex_hull),
+            irregular=data.source == "Irregular site",
+        )
+        if not data.ready:
+            return None
+        if area is not None and params.get("keep_disc_inside"):
             try:
-                data.centre_limits = disc_centre_area(data.area, params["working_radius"])
+                data.centre_limits = disc_centre_area(area, params["working_radius"])
             except ValueError as exc:
+                # Keep the valid site visible and editable even if this tool cannot fit.
                 data.error = str(exc)
-        return Analysis("Coverage planning", "Parallel lanes", params) if data.ready else None
+        return Analysis("Coverage planning", "Parallel lanes", params)
     if not data.ready:
         return None
     if data.scans is not None:

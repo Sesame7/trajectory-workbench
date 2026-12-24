@@ -1,6 +1,7 @@
 """Coverage footprints, survey directions and transit paths in Cartesian metres."""
 
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 from shapely.geometry import MultiLineString, Polygon
 from shapely.geometry.base import BaseGeometry, BaseMultipartGeometry
@@ -51,10 +52,13 @@ def add_area(
     result: AlgorithmResult | None,
     difference: bool,
     centre_limits: Polygon | None,
+    covered_so_far: BaseGeometry | None = None,
 ) -> None:
     coverage = result.geometry if result is not None else None
     radius = result.metadata.get("working_radius_m") if result is not None else None
-    if coverage is None:
+    if covered_so_far is not None:
+        fills = [(covered_so_far, "Covered so far", "rgba(47,107,154,0.28)")]
+    elif coverage is None:
         fills = [(area, "Planning area", "rgba(47,107,154,0.08)")]
     elif difference:
         fills = [
@@ -98,6 +102,7 @@ def add_area(
                 mode="lines",
                 line={"color": DARK, "width": 1.5, "dash": "solid" if i == 0 else "dot"},
                 showlegend=i <= 1,
+                legendgroup="obstacles" if i else None,
                 hovertemplate="X: %{x:.2f} m<br>Y: %{y:.2f} m<extra>%{fullData.name}</extra>",
             )
         )
@@ -108,6 +113,37 @@ def add_area(
     if difference and coverage is not None:
         figure.add_trace(
             _geometry_trace(coverage["planned_sweeps"], "Planned passes", color=DARK, dash="dot")
+        )
+
+
+def add_survey_history(figure: go.Figure, plan: AlgorithmResult, history: pd.DataFrame) -> None:
+    """Separate completed survey and transit legs, including the interpolated tip."""
+    guide = _geometry_trace(plan.geometry["path"], "Planned route", color="#bfccd7", dash="dot")
+    figure.add_trace(guide.update(line_width=1.5, hoverinfo="skip", hovertemplate=None))
+    xy = history[["x", "y"]].to_numpy(float)
+    labels = history["pass_id"].iloc[1:]
+    working = labels.to_numpy() != ""
+    edges = labels.isin([str(n) for n in plan.metadata.get("edge_pass_numbers", [])]).to_numpy()
+    for mask, name, color, dash in (
+        (~working, "Transit", GRAY, "dash"),
+        (edges, "Edge passes", TEAL, "solid"),
+        (working & ~edges, "Survey passes", BLUE, "solid"),
+    ):
+        if not mask.any():
+            continue
+        # Break the line between disjoint legs without drawing shortcuts across holes.
+        segments = np.full((mask.sum(), 3, 2), np.nan)
+        segments[:, 0] = xy[:-1][mask]
+        segments[:, 1] = xy[1:][mask]
+        figure.add_trace(
+            go.Scatter(
+                x=segments[:, :, 0].ravel(),
+                y=segments[:, :, 1].ravel(),
+                name=name,
+                mode="lines",
+                line={"color": color, "width": 2.5, "dash": dash},
+                hoverinfo="skip",
+            )
         )
 
 
@@ -145,6 +181,11 @@ def add_route(figure: go.Figure, result: AlgorithmResult) -> None:
         transits = transits.geoms[:-1]
     if not transits.is_empty:
         figure.add_trace(_geometry_trace(transits, "Transit", color=GRAY, dash="dash"))
+    if (edges := result.metadata.get("edge_pass_numbers")) and isinstance(sweeps, MultiLineString):
+        lines = list(sweeps.geoms)
+        contours = MultiLineString([lines[n - 1] for n in edges])
+        sweeps = MultiLineString([line for n, line in enumerate(lines, 1) if n not in edges])
+        figure.add_trace(_geometry_trace(contours, "Edge passes", color=TEAL, dash="solid"))
     if not sweeps.is_empty:
         name = "Recorded passes" if recorded else "Survey passes"
         trace = _geometry_trace(sweeps, name, color=BLUE, dash="solid")
@@ -152,7 +193,7 @@ def add_route(figure: go.Figure, result: AlgorithmResult) -> None:
         if not recorded and isinstance(sweeps, MultiLineString):
             _pass_directions(figure, sweeps)
     if home is not None:
-        figure.add_trace(_geometry_trace(home, "Return", color=TEAL, dash="dashdot"))
+        figure.add_trace(_geometry_trace(home, "Return", color=DARK, dash="dashdot"))
     outside = result.geometry.get("outside")
     if outside is not None and not outside.is_empty:
         figure.add_trace(_geometry_trace(outside, "Outside target", color=ORANGE, dash="dashdot"))

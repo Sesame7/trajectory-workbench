@@ -44,6 +44,7 @@ include = ["core*", "algorithms*", "data*", "visualization*", "ui*", "examples"]
 
 [tool.setuptools.package-data]
 examples = ["*.csv"]
+ui = ["area_editor.js"]
 
 [tool.pytest.ini_options]
 addopts = "-ra"

@@ -14,11 +14,18 @@ from ui.results import format_metric, metric_grid
 
 
 def polygon_input() -> str:
-    return st.text_area(
+    if "coverage_wkt" not in st.session_state:
+        st.session_state["coverage_wkt"] = st.session_state.get(
+            "custom_area",
+            "POLYGON ((0 0, 100 0, 100 60, 0 60, 0 0), (40 20, 60 20, 60 40, 40 40, 40 20))",
+        )
+    text = st.text_area(
         "Polygon WKT (m)",
-        "POLYGON ((0 0, 100 0, 100 60, 0 60, 0 0), (40 20, 60 20, 60 40, 40 40, 40 20))",
+        key="coverage_wkt",
         help="One local XY polygon. Close each ring. Rings after the first are holes.",
     )
+    st.session_state["custom_area"] = text
+    return text
 
 
 def recording_input(dataset: str) -> tuple[pd.DataFrame | None, str | None]:
@@ -61,7 +68,7 @@ def recording_input(dataset: str) -> tuple[pd.DataFrame | None, str | None]:
     return route, f"{mode}/{sha256(content).hexdigest()}/{selected}"
 
 
-def coverage_parameters() -> dict[str, float | bool]:
+def coverage_parameters(*, can_detour: bool, irregular: bool) -> dict[str, float | bool]:
     footprint = st.radio(
         "Working footprint",
         ["Strip", "Disc"],
@@ -70,8 +77,9 @@ def coverage_parameters() -> dict[str, float | bool]:
         "Both models count only survey passes inside the original target.",
     )
     params: dict[str, float | bool] = {}
+    tool, spacing = st.columns(2, gap="small", vertical_alignment="bottom")
     if footprint == "Disc":
-        params["working_radius"] = st.number_input(
+        params["working_radius"] = tool.number_input(
             "Working radius (m)",
             0.01,
             value=5.0,
@@ -85,7 +93,7 @@ def coverage_parameters() -> dict[str, float | bool]:
             "including transit. Turn off to let the footprint extend past the boundary.",
         )
     else:
-        params["swath_width"] = st.number_input(
+        params["swath_width"] = tool.number_input(
             "Swath width (m)",
             0.01,
             value=10.0,
@@ -93,7 +101,7 @@ def coverage_parameters() -> dict[str, float | bool]:
             help="Full working width. Changing it leaves the lane positions fixed.",
         )
     inset = params.get("keep_disc_inside")
-    params["spacing"] = st.number_input(
+    params["spacing"] = spacing.number_input(
         "Max lane spacing (m)" if inset else "Lane spacing (m)",
         0.01,
         value=10.0,
@@ -103,20 +111,35 @@ def coverage_parameters() -> dict[str, float | bool]:
         if inset
         else "Distance between lane centres. Narrower footprints can leave gaps.",
     )
-    params["speed"] = st.number_input(
+    if inset:
+        params["edge_passes"] = st.checkbox(
+            "Add edge passes",
+            help="Sweep along the centre limits around the perimeter and holes. "
+            "Fills gaps at round ends at the cost of extra distance and overlap.",
+        )
+    speed, angle = st.columns(2, gap="small", vertical_alignment="bottom")
+    params["speed"] = speed.number_input(
         "Travel speed (m/s)",
         0.01,
         value=5.0,
         step=0.1,
         help="Constant planned speed on both survey and transit segments.",
     )
-    params["angle_degrees"] = st.slider(
+    params["angle_degrees"] = angle.number_input(
         "Sweep angle (°)", 0, 179, 0, help="Counterclockwise from the X axis."
     )
     params["return_to_start"] = st.checkbox(
         "Return to start",
         help="Add the shortest permitted return as transit, including its distance and time.",
     )
+    if can_detour or params.get("edge_passes"):
+        params["reduce_transit"] = st.checkbox(
+            "Reduce transit",
+            value=irregular,
+            key="reduce_transit",
+            help="Compare row order with the nearest reachable pass end. Keep the shorter "
+            "route, counting any return. Both cover the same survey segments.",
+        )
     if st.checkbox(
         "Compare sweep angles",
         help="Try the chosen angle, every 15° and the two axes of the tightest bounding rectangle.",
@@ -160,6 +183,16 @@ def coverage_map(
     """The difference layer follows the recorded clock, independent of plan timing."""
     if "angle_search" in plan.metadata:
         _angle_summary(plan)
+    if comparison := plan.metadata.get("transit_comparison"):
+        before = comparison["row_order_m"]
+        after = float(plan.metrics["Transit length (m)"])
+        if comparison["selected"] == "Nearest pass":
+            st.caption(
+                f"Transit {before:,.1f} → {after:,.1f} m · "
+                f"Saved {before - after:,.1f} m vs row order · Same survey passes"
+            )
+        else:
+            st.caption(f"Transit {before:,.1f} m · Row order was already as short or shorter")
     if recording is not None:
         if recording.metadata.get("clearance_met") is False:
             st.caption(

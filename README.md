@@ -32,9 +32,17 @@ events. **Diagnostics** adds input statistics, model details or route comparison
 
 ## Coverage
 
-Choose a built-in area or enter a closed **Polygon (WKT)** in Cartesian metres.
-Interior rings are holes. Parallel passes alternate direction. The same
-**Working footprint** applies to the plan and recording.
+Start with **Irregular site** to plan around four obstacles. **Edit area**
+opens a copy. Drag a vertex or obstacle, click an edge to add a vertex, or
+draw a new boundary or obstacle. **Apply area** checks the rings and switches
+to **Polygon (WKT)**. Copy the WKT to reuse the site in another session.
+Coordinates are Cartesian metres. The outer ring and each hole must be closed
+in WKT.
+
+### Plan a route
+
+Parallel lanes alternate direction. The plan and any recording share the
+same **Working footprint**.
 
 - **Strip** uses fixed lane spacing. The centre can reach the boundary.
   Square ends extend half the **Swath width** beyond each pass.
@@ -44,26 +52,33 @@ Interior rings are holes. Parallel passes alternate direction. The same
   these limits at or below **Max lane spacing**. The inset uses conservative
   straight corners and must remain one connected polygon with positive area.
   Turn this option off to allow overhang and use fixed spacing.
+- **Add edge passes** follows the disc centre limits around the perimeter and
+  holes. It skips stretches already followed by a lane. This can close gaps at
+  round ends, with more travel and repeat coverage.
 - **Return to start** adds a route back around obstacles. Transit and return
-  count toward distance and time with the tool off. The disc outline turns
-  dotted during transit in **Playback**.
-
-Try **Rectangle → Disc** with a 5 m radius. The first pass runs from (5, 5)
-to (115, 5). Round ends leave small gaps, giving 98.21% coverage. Returning
-adds 70 m without changing coverage.
-
+  count toward distance and time with the tool off.
+- **Reduce transit** compares row order with visiting the nearest reachable
+  pass end after the first pass. It keeps the shorter route including any return.
+  It can reverse passes and change their order. This is a local heuristic.
 - **Compare sweep angles** tests the chosen direction, a 15° grid and the axes
   of the minimum-area bounding rectangle. It selects the shortest route meeting
   the coverage target, or the highest coverage if none qualifies. Inspect the
-  candidates in **Diagnostics**. Try **Concave area** at the defaults to save
-  160 m with full coverage.
-- Coverage uses the original target area excluding holes. Repeat coverage
-  counts each location swept by at least two passes once.
-- Area rate divides unique covered area by elapsed time, including stops and
-  transit. Survey distance ratio divides survey length by total route length.
-- The plan assumes constant speed and instant heading changes. Working radius
-  describes the tool. There is no minimum turn radius. Each direction supports
-  up to 2,000 lanes.
+  candidates in **Diagnostics**.
+
+Try **Irregular site → Disc** with a 5 m radius, 10 m max spacing, 0° sweep
+and **Return to start**. **Reduce transit** cuts 855.6 m while keeping 88.47%
+coverage. Turn on **Add edge passes** to reach 99.92%. Check the extra
+distance and repeat coverage in **Metrics**.
+
+**Playback** follows the plan at constant speed. The footprint grows on
+survey passes. A dotted disc marks transit. Metrics and downloads always
+cover the complete run. The plan allows instant heading changes, with no
+minimum turn radius. Each direction supports up to 2,000 lanes.
+
+Coverage uses the original area excluding holes. Repeat coverage counts
+each location swept by at least two passes once. Area rate divides unique
+covered area by elapsed time. Survey distance ratio compares survey length
+with total route length.
 
 ### Compare a recording
 
@@ -79,8 +94,8 @@ by 2 m. With the default rectangle, the plan covers 100% and the log covers
 85%. **Plan only** marks the 1,440 m² missed by the log. **Recorded only**
 marks extra coverage. The recorded route sweeps 240 m² at least twice.
 
-**Plan** moves continuously between waypoints. **Difference** and **Recorded**
-follow the recorded samples. Footprints and metrics cover the full run.
+**Difference** and **Recorded** follow recorded samples while showing
+full-run footprints. **Plan** uses the planned clock and cumulative footprint.
 Straight segments connect logged positions across gaps. **Events** reports
 centre travel outside the target or across holes, including transit.
 For a disc, **Diagnostics** also reports the shortest centre distance to any

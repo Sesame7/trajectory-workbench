@@ -148,6 +148,10 @@ def _measurements(data: Inputs) -> None:
 
 
 def read_inputs(workspace: str) -> Inputs:
+    if workspace == "Coverage" and "edited_area" in st.session_state:
+        # Apply a validated drawing before creating the source and WKT widgets.
+        st.session_state["source_Coverage"] = POLYGON
+        st.session_state["coverage_wkt"] = st.session_state.pop("edited_area")
     data = Inputs(
         st.selectbox(
             "Data source",

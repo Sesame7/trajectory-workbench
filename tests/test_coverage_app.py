@@ -1,16 +1,89 @@
 import json
 from io import BytesIO
+from types import SimpleNamespace
 
 import streamlit as st
 from pandas.testing import assert_frame_equal
 from streamlit.testing.v1 import AppTest
 
+from data.coverage import load_polygon_wkt
 from data.csv_import import load_coverage_csv
 from tests.helpers import APP, choose_source, widget
 
 
 def plot(app):
     return json.loads(app.get("plotly_chart")[0].proto.spec)
+
+
+def test_irregular_site_controls_and_contour_playback():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "Irregular site")
+    assert widget(app.checkbox, "Reduce transit").value
+    assert "Add edge passes" not in {c.label for c in app.checkbox}
+    obstacles = [t for t in plot(app)["data"] if t["name"] == "Excluded obstacle"]
+    assert len(obstacles) == 4 and {t["legendgroup"] for t in obstacles} == {"obstacles"}
+    assert sum(t["showlegend"] for t in obstacles) == 1
+    widget(app.radio, "Working footprint").set_value("Disc").run()
+    widget(app.checkbox, "Return to start").check().run()
+    widget(app.button, "Run").click().run()
+    assert not app.error and not app.exception
+    assert any("Saved 855.6 m" in c.value for c in app.caption)
+    assert widget(app.metric, "Swath coverage (%)").value == "88.47"
+    widget(app.checkbox, "Add edge passes").check().run()
+    assert not app.metric and not app.toggle and not app.get("download_button")
+    widget(app.button, "Run").click().run()
+    assert not app.error and not app.exception
+    assert "Edge passes" in {t["name"] for t in plot(app)["data"]}
+    assert any("7 edge passes" in c.value for c in app.caption)
+    assert widget(app.metric, "Swath coverage (%)").value == "99.92"
+    original = app.dataframe[0].value
+    widget(app.toggle, "Playback").set_value(True).run()
+    assert any("0.0 m² covered" in c.value for c in app.caption)
+    widget(app.slider, "Timeline (elapsed seconds)").set_value(31).run()
+    chart = plot(app)
+    assert any("Pass 2 of 38" in c.value and "Edge" in c.value for c in app.caption)
+    assert "Covered so far" in {s["name"] for s in chart["layout"]["shapes"]}
+    assert "Covered area" not in {s["name"] for s in chart["layout"]["shapes"]}
+    assert {"Planned route", "Survey passes", "Planned position"} <= {
+        t["name"] for t in chart["data"]
+    }
+    assert_frame_equal(app.dataframe[0].value, original)
+    assert widget(app.metric, "Swath coverage (%)").value == "99.92"
+    widget(app.checkbox, "Reduce transit").uncheck().run()
+    assert not app.toggle and not app.metric and not app.get("download_button")
+    widget(app.checkbox, "Keep disc inside").uncheck().run()
+    assert "Add edge passes" not in {c.label for c in app.checkbox}
+    choose_source(app, "Rectangle")
+    assert "Reduce transit" not in {c.label for c in app.checkbox}
+
+
+def test_apply_validates_the_editor_draft_before_replacing_a_completed_run(monkeypatch):
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "Irregular site")
+    widget(app.checkbox, "Return to start").check().run()
+    widget(app.button, "Run").click().run()
+    invalid = [[[0, 0], [5, 5], [0, 5], [5, 0]]]
+    edit = SimpleNamespace(apply=invalid)
+    monkeypatch.setattr("ui.area_editor._editor", lambda **kwargs: edit)
+    widget(app.button, "Edit area").click().run()
+    assert app.error and "Self-intersection" in app.error[0].value
+    assert widget(app.selectbox, "Data source").value == "Irregular site"
+    assert app.metric and app.get("download_button")
+    edit.apply = [[[0, 0], [50, 0], [50, 50], [0, 50]], [[20, 20], [30, 20], [30, 30], [20, 30]]]
+    widget(app.button, "Edit area").click().run()
+    assert not app.error and not app.exception
+    assert widget(app.selectbox, "Data source").value == "Polygon (WKT)"
+    wkt = widget(app.text_area, "Polygon WKT (m)").value
+    assert wkt is not None
+    assert load_polygon_wkt(wkt).area == 2400
+    assert widget(app.checkbox, "Return to start").value
+    assert not app.metric and not app.toggle and not app.get("download_button")
+    choose_source(app, "Rectangle")
+    choose_source(app, "Polygon (WKT)")
+    assert widget(app.text_area, "Polygon WKT (m)").value == wkt
+    widget(app.button, "Reset").click().run()
+    choose_source(app, "Polygon (WKT)")
+    assert widget(app.text_area, "Polygon WKT (m)").value != wkt
 
 
 def test_example_maps_use_the_right_clock_and_full_run_footprints(monkeypatch):
@@ -214,6 +287,8 @@ def test_disc_radius_errors_recover_and_recompute_both_maps_with_the_same_model(
     widget(app.radio, "Working footprint").set_value("Disc").run()
     widget(app.number_input, "Working radius (m)").set_value(45.0).run()
     assert widget(app.button, "Run").disabled and "No room" in app.error[0].value
+    assert not widget(app.button, "Edit area").disabled
+    assert {t["name"] for t in plot(app)["data"]} == {"Planning area"}
     widget(app.number_input, "Working radius (m)").set_value(6.0).run()
     assert not widget(app.button, "Run").disabled
     widget(app.button, "Run").click().run()

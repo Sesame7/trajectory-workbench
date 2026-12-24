@@ -6,10 +6,11 @@ from core import __version__
 from core.statistics import TrajectoryStatistics, trajectory_statistics
 from data.csv_import import MeasurementCSV
 from ui.analysis import COMPARE, Analysis, Run, run_analysis
+from ui.area_editor import edit_area
 from ui.coverage import coverage_details
 from ui.inputs import SOURCES, Inputs, import_guide, read_inputs
 from ui.parameters import parameters
-from ui.playback import reset_playback, trajectory_view
+from ui.playback import pause_playback, reset_playback, trajectory_view
 from ui.trajectory import trajectory_details
 
 LAYOUT_CSS = """
@@ -96,6 +97,10 @@ def _heading(
             st.badge("Results", color="green")
         else:
             st.badge("Preview", color="gray", help="Choose settings and press Run.")
+        if data.area is not None and st.button(
+            "Edit area", icon=":material/polyline:", type="tertiary", on_click=pause_playback
+        ):
+            edit_area(data.area)
     parts = [analysis.function]
     if analysis.method:
         parts.append("Estimator comparison" if analysis.method == COMPARE else analysis.method)
@@ -113,15 +118,21 @@ def _heading(
         else:
             parts.append("3 targets crossing at 30 s")
     elif data.area is not None:
-        parts.append(f"{data.area.area:,.2f} m²")
+        parts = [f"{data.area.area:,.2f} m²"]
+        if holes := len(data.area.interiors):
+            parts.append(f"{holes} obstacle{'s' if holes > 1 else ''}")
         if "working_radius" in analysis.params:
             parts.append(f"Disc radius {analysis.params['working_radius']:g} m")
+        else:
+            parts.append(f"Strip width {analysis.params['swath_width']:g} m")
         if run and run.result:
             plan = run.result
             if "angle_search" not in plan.metadata:
-                parts.append(f"{plan.metadata['angle_degrees']:g}°")
+                parts.append(f"Sweep {plan.metadata['angle_degrees']:g}°")
             if data.centre_limits is not None:
                 parts.append(f"Lane spacing {plan.metadata['spacing_m']:.2f} m")
+            if edges := plan.metadata.get("edge_pass_numbers"):
+                parts.append(f"{len(edges)} edge pass{'es' if len(edges) > 1 else ''}")
             if "return_path" in plan.geometry:
                 parts.append(f"Return {plan.geometry['return_path'].length:,.2f} m")
     st.caption(" · ".join(parts))
@@ -146,6 +157,8 @@ def main() -> None:
         result = run.result if run else None
         stats = trajectory_statistics(data.track) if data.track is not None else None
         _heading(data, analysis, run, stats)
+        if data.error:
+            st.error(data.error)
         trajectory_view(data, analysis, run)
         if data.area is not None:
             if run and result:

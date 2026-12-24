@@ -17,6 +17,10 @@ Use a compact, data-first workbench for Cartesian XY in metres.
 - Playback follows timestamps. Step to original samples and interpolate only
   explicitly modeled motion. Distinguish current-scan values from full-run
   metrics. Keep downloads independent of the cursor.
+- Edit a copy of a coverage area. Keep pointer interactions local to the
+  editor and validate on Apply. Use the same polygon and route formats for
+  drawn and imported sites. Show cumulative work during plan playback and
+  full-run footprints on recorded comparison maps.
 - Use Metrics for key quantities, Events for relevant transitions or flags,
   Data for tables and downloads, and Diagnostics for deeper comparisons.
 - Prefer native Streamlit controls and Plotly interactions. Keep shared layout

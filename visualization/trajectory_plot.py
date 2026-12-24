@@ -7,6 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from shapely.geometry import Polygon
 
+from algorithms.coverage_playback import SurveyFrame
 from core.playback import (
     Timestamp,
     current_positions,
@@ -16,7 +17,7 @@ from core.playback import (
 )
 from core.result import AlgorithmResult
 from visualization import BLUE, DARK, GRAY, ORANGE
-from visualization.coverage_plot import add_area, add_route, add_working_disc
+from visualization.coverage_plot import add_area, add_route, add_survey_history, add_working_disc
 
 
 def _track_trace(
@@ -59,6 +60,7 @@ def trajectory_figure(
     prediction: pd.DataFrame | None = None,
     truth: pd.DataFrame | None = None,
     coverage_difference: bool = False,
+    survey_frame: SurveyFrame | None = None,
 ) -> go.Figure:
     coasting = truth is not None or (result is not None and result.metadata.get("coasting", False))
     full_truth = truth
@@ -76,7 +78,9 @@ def trajectory_figure(
             elif events is not None and (function == "Outlier detection" or coasting):
                 events = events.loc[events["timestamp"] <= current_time].copy()
             history = None
-            if result.tracks is not None:
+            if survey_frame is not None:
+                history = survey_frame.history
+            elif result.tracks is not None:
                 history = (
                     planned_history(result.tracks, current_time)
                     if planned and not isinstance(current_time, pd.Timestamp)
@@ -86,7 +90,8 @@ def trajectory_figure(
     figure = go.Figure()
     if area is not None:
         coverage = result if function == "Coverage planning" else None
-        add_area(figure, area, coverage, coverage_difference, centre_limits)
+        covered = survey_frame.covered if survey_frame is not None else None
+        add_area(figure, area, coverage, coverage_difference, centre_limits, covered)
     if track is not None:
         figure.add_trace(
             _track_trace(
@@ -109,6 +114,8 @@ def trajectory_figure(
         if function == "Coverage planning":
             if current_time is None:
                 add_route(figure, result)
+            elif survey_frame is not None:
+                add_survey_history(figure, result, survey_frame.history)
             elif result.tracks is not None:
                 figure.add_trace(_track_trace(result.tracks, "Route history", color=BLUE))
             add_working_disc(figure, result, playback=current_time is not None)
