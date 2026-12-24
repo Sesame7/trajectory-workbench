@@ -211,6 +211,26 @@ def test_playback_resets_on_inputs_run_and_reset_and_is_available_for_coverage_r
     assert app.session_state["trajectory_clock"].position == 0
 
 
+def test_coverage_swath_width_control_updates_metrics_and_plot():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    widget(app.selectbox, "Synthetic dataset").select("Rectangle").run()
+    assert widget(app.number_input, "Lane spacing (m)").value == 10.0
+    width = widget(app.number_input, "Swath width (m)")
+    assert width.value == 10.0
+    width.set_value(6.0).run()
+    widget(app.button, "Run").click().run()
+
+    assert not app.exception and not app.error
+    assert widget(app.metric, "Survey passes").value == "8"
+    assert widget(app.metric, "Swath coverage (%)").value == "60.00"
+    assert widget(app.metric, "Repeated coverage (%)").value == "0.00"
+    chart = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert {shape["name"] for shape in chart["layout"]["shapes"]} == {
+        "Covered area",
+        "Uncovered area",
+    }
+
+
 def test_csv_selection_playback_and_file_changes_clear_stale_results(monkeypatch):
     upload = [BytesIO(b"track_id,timestamp,x,y\na,10,0,0\nb,50,4,5\na,12,2,1\nb,55,6,8\n")]
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: upload[0])

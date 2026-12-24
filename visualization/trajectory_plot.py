@@ -59,7 +59,53 @@ def _geometry_trace(geometry: BaseGeometry, name: str, *, color: str, dash: str)
     )
 
 
-def _add_area(figure: go.Figure, area: Polygon) -> None:
+def _path_coordinate(x: float, y: float, *_: float) -> str:
+    # SVG commands in Plotly shape paths need tiny rotated XY in decimal form.
+    return ",".join(np.format_float_positional(value, trim="-") for value in (x, y))
+
+
+def _polygon_path(geometry: BaseGeometry) -> str:
+    if isinstance(geometry, Polygon) and not geometry.is_empty:
+        return " ".join(
+            "M " + " L ".join(_path_coordinate(*point) for point in ring.coords[:-1]) + " Z"
+            for ring in (geometry.exterior, *geometry.interiors)
+        )
+    if isinstance(geometry, BaseMultipartGeometry):
+        return " ".join(filter(None, (_polygon_path(part) for part in geometry.geoms)))
+    return ""
+
+
+def _add_area(
+    figure: go.Figure, area: Polygon, coverage: dict[str, BaseGeometry] | None, difference: bool
+) -> None:
+    if coverage is None:
+        fills = [(area, "Planning area", "rgba(47,107,154,0.08)")]
+    elif difference:
+        fills = [
+            (coverage["both"], "Both routes", "rgba(47,107,154,0.22)"),
+            (coverage["missed"], "Plan only", "rgba(202,94,14,0.55)"),
+            (coverage["added"], "Recorded only", "rgba(19,136,111,0.52)"),
+            (coverage["neither"], "Neither route", "rgba(115,125,139,0.25)"),
+        ]
+    else:
+        fills = [
+            (coverage["swath"], "Covered area", "rgba(47,107,154,0.24)"),
+            (coverage["uncovered"], "Uncovered area", "rgba(180,83,9,0.22)"),
+            (coverage["repeated"], "Repeated coverage", "rgba(110,70,140,0.45)"),
+        ]
+    for geometry, name, color in fills:
+        path = _polygon_path(geometry)
+        if path:
+            figure.add_shape(
+                type="path",
+                path=path,
+                fillrule="evenodd",
+                fillcolor=color,
+                line_width=0,
+                name=name,
+                showlegend=coverage is not None,
+                layer="below",
+            )
     rings = [area.exterior, *area.interiors]
     for i, ring in enumerate(rings):
         xy = np.asarray(ring.coords)
@@ -70,8 +116,6 @@ def _add_area(figure: go.Figure, area: Polygon) -> None:
                 name="Planning area" if i == 0 else "Excluded obstacle",
                 mode="lines",
                 line={"color": DARK, "width": 1.5, "dash": "solid" if i == 0 else "dot"},
-                fill="toself",
-                fillcolor="rgba(47,107,154,0.08)" if i == 0 else "#FFFFFF",
                 showlegend=i <= 1,
                 hovertemplate="X: %{x:.2f} m<br>Y: %{y:.2f} m<extra>%{fullData.name}</extra>",
             )
@@ -88,6 +132,7 @@ def trajectory_figure(
     comparison: dict[str, AlgorithmResult] | None = None,
     prediction: pd.DataFrame | None = None,
     truth: pd.DataFrame | None = None,
+    coverage_difference: bool = False,
 ) -> go.Figure:
     coasting = truth is not None or (result is not None and result.metadata.get("coasting", False))
     full_truth = truth
@@ -110,7 +155,16 @@ def trajectory_figure(
             )
     figure = go.Figure()
     if area is not None:
-        _add_area(figure, area)
+        coverage = (
+            result.geometry if function == "Coverage planning" and result is not None else None
+        )
+        _add_area(figure, area, coverage, coverage_difference)
+        if coverage_difference and coverage is not None:
+            figure.add_trace(
+                _geometry_trace(
+                    coverage["planned_sweeps"], "Planned passes", color=DARK, dash="dot"
+                )
+            )
     if track is not None:
         figure.add_trace(
             _track_trace(
@@ -134,14 +188,18 @@ def trajectory_figure(
             if result.tracks is not None:
                 figure.add_trace(_track_trace(result.tracks, "Route history", color=BLUE))
         elif function == "Coverage planning":
+            passes = "Recorded passes" if "planned_sweeps" in result.geometry else "Survey passes"
             figure.add_trace(
                 _geometry_trace(result.geometry["transits"], "Transit", color=GRAY, dash="dash")
             )
             figure.add_trace(
-                _geometry_trace(
-                    result.geometry["sweeps"], "Survey passes", color=BLUE, dash="solid"
-                )
+                _geometry_trace(result.geometry["sweeps"], passes, color=BLUE, dash="solid")
             )
+            outside = result.geometry.get("outside")
+            if outside is not None and not outside.is_empty:
+                figure.add_trace(
+                    _geometry_trace(outside, "Outside target", color=ORANGE, dash="dashdot")
+                )
             if result.tracks is not None:
                 endpoints = result.tracks.iloc[[0, -1]]
                 figure.add_trace(
@@ -217,7 +275,11 @@ def trajectory_figure(
                 hovertemplate=hover.replace("<extra>", "<br>Rules: %{text}<extra>"),
             )
             figure.add_trace(anomalies)
-        elif result.events is not None and not result.events.empty and not coasting:
+        elif (
+            result.events is not None
+            and not result.events.empty
+            and function == "Pattern detection"
+        ):
             figure.add_trace(
                 go.Scatter(
                     x=result.events["x"],

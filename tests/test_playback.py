@@ -158,7 +158,7 @@ def test_pattern_event_appears_only_after_its_interval_completes():
 
 def test_coverage_playback_uses_route_timestamps_and_preserves_static_plan():
     area = generate_area("Area with obstacle")
-    result = plan_lawn_mower_coverage(area)
+    result = plan_lawn_mower_coverage(area, swath_width=14)
     assert result.tracks is not None
     timeline = Timeline.from_tracks(result.tracks)
     assert timeline.duration == pytest.approx(result.metrics["Duration (s)"])
@@ -172,4 +172,9 @@ def test_coverage_playback_uses_route_timestamps_and_preserves_static_plan():
     static = trajectory_figure(
         area=area, result=result, function="Coverage planning"
     ).to_plotly_json()
-    assert "Survey passes" in [trace["name"] for trace in static["data"]]
+    assert {"Survey passes", "Transit"} <= {trace["name"] for trace in static["data"]}
+    overlays = static["layout"]["shapes"]
+    assert {shape["name"] for shape in overlays} == {"Covered area", "Repeated coverage"}
+    covered = next(shape for shape in overlays if shape["name"] == "Covered area")
+    assert covered["fillrule"] == "evenodd" and covered["path"].count("M ") == 2
+    assert frame["layout"]["shapes"] == overlays

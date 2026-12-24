@@ -9,6 +9,7 @@ import streamlit as st
 from algorithms.association import ASSOCIATION_METHODS, associate_timeline
 from algorithms.coasting import coast_track
 from algorithms.coverage import plan_lawn_mower_coverage
+from algorithms.coverage_evaluation import compare_coverage
 from algorithms.estimation import (
     ESTIMATORS,
     alpha_beta,
@@ -38,6 +39,13 @@ from data.generators import (
     generate_track,
 )
 from data.multi_target import MULTI_TARGET_DATASET, MultiTargetScenario, generate_multi_target
+from ui.coverage import (
+    coverage_details,
+    coverage_map,
+    coverage_parameters,
+    polygon_input,
+    recording_input,
+)
 from ui.playback import trajectory_view
 from ui.results import metric_grid
 from ui.statistics import track_statistics_view
@@ -103,6 +111,8 @@ def main() -> None:
     st.set_page_config(page_title="Trajectory Workbench", layout="wide")
     st.html(LAYOUT_CSS)
     track = None
+    area = None
+    recording = None
     truth = None
     import_error = None
     import_id = None
@@ -111,7 +121,9 @@ def main() -> None:
         st.header("Controls")
         st.subheader("Data")
         source = st.selectbox(
-            "Data source", ["Synthetic", "CSV", "Multi-target CSV"], key="data_source"
+            "Data source",
+            ["Synthetic", "CSV", "Multi-target CSV", "Polygon (WKT)"],
+            key="data_source",
         )
         dataset_params = {}
         points: int | None = None
@@ -161,6 +173,8 @@ def main() -> None:
                     st.caption("The gap includes its start and excludes its end.")
                 else:
                     track = generate_track(dataset, **dataset_params)
+        elif source == "Polygon (WKT)":
+            dataset, is_area = "Custom polygon", True
         elif source == "Multi-target CSV":
             dataset, is_area = "Multi-target CSV", False
             uploaded = st.file_uploader(
@@ -221,6 +235,16 @@ def main() -> None:
                     st.caption(
                         f"Selected time range: {format_timestamp(start)} → {format_timestamp(end)}"
                     )
+        if is_area:
+            try:
+                area = generate_area(dataset) if source == "Synthetic" else polygon_input()
+                dataset_params["polygon"] = area.wkb
+            except ValueError as exc:
+                import_error = str(exc)
+            try:
+                recording, import_id = recording_input(dataset)
+            except ValueError as exc:
+                import_error = import_error or str(exc)
         st.subheader("Analysis")
         functions = (
             ["Coverage planning"]
@@ -370,10 +394,7 @@ def main() -> None:
             )
             st.caption("Detects one closed cycle with two oppositely wound lobes.")
         else:
-            params["spacing"] = st.number_input("Lane / swath spacing (m)", 2.0, 50.0, 10.0, 1.0)
-            params["angle_degrees"] = st.slider("Sweep angle (°)", 0, 179, 0)
-            params["speed"] = st.number_input("Travel speed (m/s)", 0.1, 20.0, 5.0, 0.1)
-            st.caption("Point vehicle; turns may follow boundaries. No turn radius or clearance.")
+            params = coverage_parameters()
         prediction_horizon = None
         if function == "State estimation" and not compare and not coasting:
             show_prediction = st.checkbox("Show prediction", key="show_prediction")
@@ -389,15 +410,17 @@ def main() -> None:
             )
             if show_prediction:
                 prediction_horizon = horizon
+        awaiting_recording = is_area and import_id is not None and recording is None
         run = st.button(
             "Run",
             type="primary",
             width="stretch",
-            disabled=not is_area and track is None and multi_target is None,
+            disabled=import_error is not None
+            or awaiting_recording
+            or (area is None and track is None and multi_target is None),
         )
         st.button("Reset", on_click=reset, width="stretch")
 
-    area = generate_area(dataset) if is_area else None
     signature = (
         source,
         dataset,
@@ -409,6 +432,7 @@ def main() -> None:
         tuple(params.items()),
     )
     result: AlgorithmResult | None = None
+    execution: AlgorithmResult | None = None
     comparison: dict[str, AlgorithmResult] | None = None
     if run:
         st.session_state.pop("completed_run", None)
@@ -436,6 +460,8 @@ def main() -> None:
                         )
             elif area is not None:
                 result = plan_lawn_mower_coverage(area, **params)
+                if recording is not None:
+                    execution = compare_coverage(result, recording)
             else:
                 assert track is not None
                 if compare:
@@ -451,33 +477,46 @@ def main() -> None:
                     result = TRACK_ALGORITHMS[function][algorithm](track, **params)
             if result is not None:
                 result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
-            st.session_state["completed_run"] = signature, result, comparison
+            st.session_state["completed_run"] = signature, result, comparison, execution
         except ValueError as exc:
             st.error(str(exc))
     saved = st.session_state.get("completed_run")
-    if saved is None or saved[0] != signature:
-        result = comparison = None
+    if saved is None or saved[0] != signature or import_error:
+        result = comparison = execution = None
+        if is_area:
+            st.session_state.pop("completed_run", None)
     else:
-        _, result, comparison = saved
+        _, result, comparison, execution = saved
 
     with st.container(gap="xsmall"):
         st.title("Trajectory Workbench")
         title_algorithm = "Estimator comparison" if compare else algorithm
         st.caption(f"v{VERSION} · {dataset} · {title_algorithm} · Cartesian XY in metres")
         if import_error:
-            st.error(f"CSV import failed: {import_error}")
+            st.error(import_error if is_area else f"CSV import failed: {import_error}")
+        displayed, difference = result, False
+        if is_area and result is not None:
+            displayed, difference = coverage_map(result, execution)
         trajectory_view(
             track,
             area=area,
-            result=result,
+            result=displayed,
+            coverage_difference=difference,
             comparison=comparison,
             prediction_horizon=prediction_horizon,
             truth=truth,
             multi_target=multi_target,
             complete_tracker=algorithm in COMPLETE_TRACKER_MODES,
             function=function,
-            revision=(signature, id(result), id(comparison)),
+            revision=(signature, id(displayed), id(comparison)),
         )
+    if is_area and result is not None:
+        coverage_details(result, execution)
+        return
+    if is_area and (import_error or awaiting_recording):
+        if awaiting_recording:
+            st.info("Choose a recorded route CSV or select Plan only.")
+        return
     if multi_target is not None or source == "Multi-target CSV":
         if result is None:
             st.info(

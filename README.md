@@ -1,6 +1,6 @@
 # Trajectory Workbench
 
-Trajectory Workbench **0.4.0** is a local Streamlit app for exploring timestamped
+Trajectory Workbench is a local Streamlit app for exploring timestamped
 2D trajectories. Load your own CSV or try a built-in scenario, then inspect the
 results on an equal-scale XY plot with playback.
 
@@ -9,12 +9,13 @@ results on an equal-scale XY plot with playback.
 | Trajectory processing | Inspect sampling and speed, resample in time, smooth, detect threshold outliers, and simplify with sample-based or time-balanced LTTB. |
 | State estimation | Compare Alpha-Beta, Kalman CV and Kalman CA. Forecast from the current estimate or explore coasting and reacquisition in the missed-detection demo. |
 | Multi-target tracking | Inspect Euclidean gates and one-to-one associations, or run the complete Kalman CV tracker with greedy or Hungarian assignment. |
-| Geometry | Detect a closed figure eight and plan lawn-mower coverage for polygons, including areas with holes. |
+| Geometry | Detect a closed figure eight or plan a polygon survey and compare it with a recorded route. |
 
 ## Quick start
 
-Use standard CPython **3.14.x**. Clone the release or download its source from
-[GitHub Releases](https://github.com/Sesame7/trajectory-workbench/releases/tag/v0.4.0).
+Use standard CPython **3.14.x**. Run this checkout for the new coverage workflow.
+For the published [v0.4.0 release](https://github.com/Sesame7/trajectory-workbench/releases/tag/v0.4.0),
+clone the tagged version separately.
 
 ```sh
 git clone --branch v0.4.0 https://github.com/Sesame7/trajectory-workbench.git
@@ -83,6 +84,37 @@ Downloads cover the full run at every playback position. Files are UTF-8, with
 numeric seconds or UTC ISO 8601 timestamps. Prediction-only rows have blank
 measurement IDs.
 
+## Polygon coverage
+
+Try **Synthetic → Rectangle → Example recording** and press **Run**. The
+[example](examples/coverage.csv) skips one lane and shifts another by 2 m.
+With the default settings the plan covers 100% and the recording covers 85%.
+The **Difference** map shows 1,440 m² under **Plan only**. Switch to **Recorded**
+to see the 240 m² swept twice.
+
+For your own site, choose **Polygon (WKT)**. Enter one closed XY polygon in
+metres, with optional interior rings for holes. **Lane spacing** sets the
+distance between passes. **Swath width** sets the working width on both routes.
+Square ends extend half a width beyond each pass. Coverage excludes transit
+and is clipped to the target. Both coverage percentages use the target area
+without holes. Repeated coverage counts each location swept by at least two
+passes once. Survey distance ratio is survey length divided by total length.
+
+Use **Data → Download planned route CSV** as a template for **Recorded CSV**.
+Supply at least two samples in the same XY frame using the trajectory CSV
+format above. Choose one track if the file contains several.
+
+- `pass_id` labels the segment **ending** at each row. Leave the first row
+  and transit segments blank. Consecutive segments with the same nonblank ID
+  form one survey pass.
+- Without `pass_id`, all movement counts as one continuous survey, including
+  turns. Repeat coverage is unavailable.
+
+Playback follows recorded samples on **Difference** and **Recorded**, or
+planned waypoints on **Plan**. Footprints and metrics describe the full run.
+**Events** lists segments outside the boundary or crossing holes, including
+transit. **Diagnostics** compares distances, durations and areas side by side.
+
 ## Limitations
 
 - Coordinates use a local Cartesian frame. Convert geographic input to metres before import.
@@ -93,8 +125,9 @@ measurement IDs.
   clutter and maneuvers can cause ambiguous or incorrect assignments.
 - Resampling interpolates XY in time. Centered smoothing operates by sample
   index. Outlier cleanup removes flagged rows.
-- Figure-eight detection is a single-cycle heuristic. Polygon coverage models
-  a point vehicle and permits travel along boundaries.
+- Figure-eight detection is a single-cycle heuristic. Coverage planning uses a
+  point vehicle with boundary travel, zero clearance and no minimum turn radius.
+  Recorded positions are joined by straight segments, even across time gaps.
 
 ## Development
 

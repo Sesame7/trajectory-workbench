@@ -83,6 +83,19 @@ def _parse_coordinates(frame: pd.DataFrame) -> None:
 def load_csv_trajectory(content: bytes) -> pd.DataFrame:
     """Import core trajectory fields in file order, with text IDs and UTC datetimes."""
     source = _read_csv_rows(content, REQUIRED_COLUMNS, row_name="trajectory")
+    return _trajectory_columns(source)
+
+
+def load_coverage_csv(content: bytes) -> pd.DataFrame:
+    """Keep optional incoming pass labels without changing the general CSV schema."""
+    source = _read_csv_rows(content, REQUIRED_COLUMNS, row_name="trajectory")
+    track = _trajectory_columns(source)
+    if "pass_id" in source:
+        track["pass_id"] = source["pass_id"]
+    return track
+
+
+def _trajectory_columns(source: pd.DataFrame) -> pd.DataFrame:
     track = source.loc[:, list(REQUIRED_COLUMNS)].copy()
     if track["track_id"].str.strip().eq("").any():
         raise ValueError("Every CSV row must have a non-empty track_id.")

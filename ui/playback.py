@@ -33,6 +33,7 @@ def trajectory_view(
     truth: pd.DataFrame | None = None,
     multi_target: MultiTargetScenario | MeasurementCSV | None = None,
     complete_tracker: bool = False,
+    coverage_difference: bool = False,
 ) -> None:
     """Render the plot and its controls without recomputing algorithms during playback."""
     source = track if track is not None else result.tracks if result is not None else None
@@ -66,6 +67,8 @@ def trajectory_view(
         st.session_state[revision_key] = revision
         st.session_state[state_key] = PlaybackState(timeline.duration if timeline else 0.0)
         st.session_state[mode_state_key] = False
+    if function == "Coverage planning" and area is None:
+        return
 
     def state() -> PlaybackState:
         value = st.session_state[state_key]
@@ -150,6 +153,7 @@ def trajectory_view(
             else trajectory_figure(
                 track,
                 area=area,
+                coverage_difference=coverage_difference,
                 result=result,
                 comparison=comparison,
                 function=function,

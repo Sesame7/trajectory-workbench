@@ -4,8 +4,9 @@ import pytest
 from pandas.testing import assert_frame_equal
 from shapely import affinity
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
+from shapely.ops import unary_union
 
-from algorithms.coverage import plan_lawn_mower_coverage
+from algorithms.coverage import evaluate_coverage, plan_lawn_mower_coverage
 from algorithms.filtering import kalman_cv
 from algorithms.patterns import detect_figure_eight
 from algorithms.simplification import simplify_lttb
@@ -146,13 +147,22 @@ def test_short_tracks_are_explicit_and_safe(algorithm, count):
 @pytest.mark.parametrize("angle", [0, 23, 90, 137])
 def test_coverage_route_stays_in_polygon_and_respects_spacing(kind, angle):
     area = generate_area(kind)
-    result = plan_lawn_mower_coverage(area, spacing=10, angle_degrees=angle)
+    result = plan_lawn_mower_coverage(area, spacing=10, swath_width=14, angle_degrees=angle)
     path = result.geometry["path"]
-    assert area.buffer(1e-8).covers(path)
-    assert area.buffer(1e-8).covers(result.geometry["sweeps"])
+    navigable = area.buffer(1e-8)
+    assert navigable.covers(path)
+    assert navigable.covers(result.geometry["sweeps"])
+    covered = result.geometry["swath"]
+    uncovered = result.geometry["uncovered"]
+    repeated = result.geometry["repeated"]
+    for geometry in (covered, uncovered, repeated):
+        assert geometry.is_empty or navigable.covers(geometry)
+    assert covered.area + uncovered.area == pytest.approx(area.area)
+    assert repeated.difference(covered).area == pytest.approx(0, abs=1e-8)
     coverage = result.metrics["Swath coverage (%)"]
-    assert isinstance(coverage, float)
-    assert 0 < coverage <= 100 + 1e-9
+    overlap = result.metrics["Repeated coverage (%)"]
+    assert isinstance(coverage, float) and isinstance(overlap, float)
+    assert 0 < overlap <= coverage <= 100
     np.testing.assert_allclose(np.diff(result.metadata["lane_positions_m"]), 10, atol=1e-8)
     survey_length = result.metrics["Survey length (m)"]
     transit_length = result.metrics["Transit length (m)"]
@@ -164,12 +174,20 @@ def test_coverage_route_stays_in_polygon_and_respects_spacing(kind, angle):
     assert np.all(np.diff(result.tracks["timestamp"]) > 0)
 
 
-def test_coverage_rectangle_analytic_geometry():
-    result = plan_lawn_mower_coverage(box(0, 0, 100, 60), spacing=10)
+@pytest.mark.parametrize(
+    ("width", "covered", "repeated"), [(6, 3600, 0), (10, 6000, 0), (14, 6000, 2000)]
+)
+def test_coverage_rectangle_analytic_geometry_excludes_transits(width, covered, repeated):
+    result = plan_lawn_mower_coverage(box(0, 0, 100, 60), spacing=10, swath_width=width)
     assert result.metrics["Survey passes"] == 6
     assert result.metrics["Survey length (m)"] == pytest.approx(600)
     assert result.metrics["Transit length (m)"] == pytest.approx(50)
-    assert result.metrics["Swath coverage (%)"] == pytest.approx(100)
+    assert result.metrics["Survey distance ratio (%)"] == pytest.approx(100 * 600 / 650)
+    assert result.metrics["Covered area (m²)"] == pytest.approx(covered)
+    assert result.metrics["Uncovered area (m²)"] == pytest.approx(6000 - covered)
+    assert result.metrics["Repeated coverage area (m²)"] == pytest.approx(repeated)
+    assert result.metrics["Swath coverage (%)"] == pytest.approx(100 * covered / 6000)
+    assert result.metrics["Repeated coverage (%)"] == pytest.approx(100 * repeated / 6000)
     np.testing.assert_allclose(result.metadata["lane_positions_m"], [5, 15, 25, 35, 45, 55])
     sweeps = result.geometry["sweeps"]
     assert isinstance(sweeps, MultiLineString)
@@ -177,11 +195,41 @@ def test_coverage_rectangle_analytic_geometry():
     assert sweeps.geoms[1].coords[0][0] > sweeps.geoms[1].coords[-1][0]
 
 
+def test_coverage_evaluation_counts_triple_overlap_once_with_square_ends():
+    area = box(0, 0, 50, 30)
+    passes = [LineString([(20, y), (30, y)]) for y in (5, 15, 25)]
+    result = evaluate_coverage(area, passes, swath_width=26)
+
+    assert result.geometry["swath"].equals(box(7, 0, 43, 30))
+    assert result.geometry["repeated"].equals(box(7, 2, 43, 28))
+    assert result.metrics["Repeated coverage area (m²)"] == pytest.approx(36 * 26)
+
+
+def test_coverage_swath_width_changes_only_evaluation():
+    area = generate_area("Area with obstacle")
+    default = plan_lawn_mower_coverage(area, spacing=12, angle_degrees=23, speed=7)
+    equal = plan_lawn_mower_coverage(area, spacing=12, swath_width=12, angle_degrees=23, speed=7)
+    narrow = plan_lawn_mower_coverage(area, spacing=12, swath_width=6, angle_degrees=23, speed=7)
+
+    assert default.metrics == equal.metrics
+    assert default.geometry["swath"].equals(equal.geometry["swath"])
+    sweeps = default.geometry["sweeps"]
+    assert isinstance(sweeps, MultiLineString)
+    legacy = unary_union([line.buffer(6, cap_style="square") for line in sweeps.geoms])
+    assert default.geometry["swath"].area == pytest.approx(legacy.intersection(area).area)
+    assert narrow.geometry["swath"].area < default.geometry["swath"].area
+    for name in ("path", "sweeps", "transits"):
+        assert narrow.geometry[name].equals_exact(default.geometry[name], tolerance=0)
+    assert narrow.tracks is not None and default.tracks is not None
+    assert_frame_equal(narrow.tracks, default.tracks)
+
+
 def test_coverage_single_lane_and_rotated_input():
     area = affinity.rotate(box(0, 0, 100, 8), 32)
     result = plan_lawn_mower_coverage(area, spacing=20, angle_degrees=32)
     assert result.metrics["Survey passes"] == 1
     assert result.metrics["Transit length (m)"] == 0
+    assert result.metrics["Survey distance ratio (%)"] == 100
     assert area.buffer(1e-8).covers(result.geometry["path"])
 
 
@@ -201,7 +249,17 @@ def test_coverage_rejects_invalid_or_unsupported_regions(bad_area):
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"spacing": 0}, {"spacing": -1}, {"spacing": 1e-8}, {"angle_degrees": np.nan}, {"speed": 0}],
+    [
+        {"spacing": 0},
+        {"spacing": -1},
+        {"spacing": 1e-8},
+        {"swath_width": 0},
+        {"swath_width": -1},
+        {"swath_width": np.inf},
+        {"swath_width": np.nan},
+        {"angle_degrees": np.nan},
+        {"speed": 0},
+    ],
 )
 def test_coverage_rejects_invalid_parameters(kwargs):
     with pytest.raises(ValueError):
