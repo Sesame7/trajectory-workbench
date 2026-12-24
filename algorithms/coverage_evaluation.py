@@ -154,6 +154,7 @@ def evaluate_coverage_route(
             "Transit length (m)": transit_length,
             "Survey distance ratio (%)": 100 * (survey_length / distance) if distance else "N/A",
             "Duration (s)": float(seconds[-1]),
+            "Covered area rate (m²/s)": coverage.geometry["swath"].area / float(seconds[-1]),
             "Area (m²)": area.area,
             **coverage.metrics,
         },

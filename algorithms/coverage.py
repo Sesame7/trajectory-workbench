@@ -20,7 +20,7 @@ from algorithms.coverage_evaluation import (
 )
 from core.result import AlgorithmResult
 
-__all__ = ["evaluate_coverage", "plan_lawn_mower_coverage"]
+__all__ = ["evaluate_coverage", "optimize_sweep_angle", "plan_lawn_mower_coverage"]
 
 type XY = tuple[float, float]
 
@@ -106,6 +106,19 @@ def _align_lane_edges(area: Polygon, first_y: float, spacing: float) -> Polygon:
     return aligned if isinstance(aligned, Polygon) and aligned.is_valid else area
 
 
+def _validate_planning(
+    area: Polygon, spacing: float, swath_width: float | None, angle_degrees: float, speed: float
+) -> float:
+    validate_area(area)
+    width = spacing if swath_width is None else swath_width
+    for name, value in (("spacing", spacing), ("swath_width", width), ("speed", speed)):
+        if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be finite and positive.")
+    if isinstance(angle_degrees, bool) or not math.isfinite(angle_degrees):
+        raise ValueError("angle_degrees must be finite.")
+    return width
+
+
 def plan_lawn_mower_coverage(
     area: Polygon,
     *,
@@ -114,18 +127,11 @@ def plan_lawn_mower_coverage(
     angle_degrees: float = 0.0,
     speed: float = 5.0,
 ) -> AlgorithmResult:
-    """Plan a continuous route in one valid Polygon, including concavities/holes.
+    """Plan parallel lanes centred across the rotated bounds of one polygon.
 
-    Lane centres are spaced by `spacing` and centered across the rotated bounds.
-    Swath width affects coverage only and defaults to `spacing` when omitted.
+    Swath width affects coverage only and defaults to spacing when omitted.
     """
-    validate_area(area)
-    width = spacing if swath_width is None else swath_width
-    for name, value in (("spacing", spacing), ("swath_width", width), ("speed", speed)):
-        if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
-            raise ValueError(f"{name} must be finite and positive.")
-    if isinstance(angle_degrees, bool) or not math.isfinite(angle_degrees):
-        raise ValueError("angle_degrees must be finite.")
+    width = _validate_planning(area, spacing, swath_width, angle_degrees, speed)
     centroid = area.centroid
     origin = (centroid.x, centroid.y)
     angle = angle_degrees % 180
@@ -192,3 +198,82 @@ def plan_lawn_mower_coverage(
         assumptions="Point vehicle. Boundary travel allowed. No turn radius or clearance.",
     )
     return plan
+
+
+def _candidate_angles(area: Polygon, requested: float) -> list[float]:
+    """Include the user's direction and both axes of the minimum-area rectangle."""
+    # Work near the origin to retain the orientation of small projected sites.
+    xmin, ymin, _, _ = area.bounds
+    rectangle = affinity.translate(area, -xmin, -ymin).minimum_rotated_rectangle
+    assert isinstance(rectangle, Polygon)
+    (x0, y0), (x1, y1) = rectangle.exterior.coords[:2]
+    axis = round(math.degrees(math.atan2(y1 - y0, x1 - x0)) % 90, 10) % 90
+    return sorted({*range(0, 180, 15), requested % 180, axis, axis + 90})
+
+
+def optimize_sweep_angle(
+    area: Polygon,
+    *,
+    spacing: float = 10.0,
+    swath_width: float | None = None,
+    angle_degrees: float = 0.0,
+    speed: float = 5.0,
+    minimum_coverage: float = 98.0,
+) -> AlgorithmResult:
+    """Select a short route subject to a target coverage percentage.
+
+    Evaluate a bounded set of directions with the same planner. If none reaches
+    the target, minimise the shortfall first. Never tune against a recording.
+    """
+    width = _validate_planning(area, spacing, swath_width, angle_degrees, speed)
+    if isinstance(minimum_coverage, bool) or not 0 <= minimum_coverage <= 100:
+        raise ValueError("Minimum coverage must be between 0 and 100 percent.")
+
+    best = None
+    best_rank = None
+    candidates, skipped = [], []
+    for angle in _candidate_angles(area, angle_degrees):
+        try:
+            plan = plan_lawn_mower_coverage(
+                area, spacing=spacing, swath_width=width, angle_degrees=angle, speed=speed
+            )
+        except ValueError as exc:
+            # The lane limit and clipping depend on the direction.
+            skipped.append({"Angle (°)": angle, "Reason": str(exc)})
+            continue
+        metrics = plan.metrics
+        coverage = float(metrics["Swath coverage (%)"])
+        length = float(metrics["Path length (m)"])
+        transit = float(metrics["Transit length (m)"])
+        shortfall = max(0.0, minimum_coverage - coverage)
+        # Ignore machine noise when resolving symmetric or exactly aligned cases.
+        rank = (
+            round(shortfall, 9),
+            round(length, 9),
+            round(transit, 9),
+            -round(coverage, 9),
+            angle,
+        )
+        if best_rank is None or rank < best_rank:
+            best, best_rank = plan, rank
+        candidates.append(
+            {
+                "Angle (°)": angle,
+                "Coverage (%)": coverage,
+                "Path (m)": length,
+                "Transit (m)": transit,
+                "Passes": metrics["Survey passes"],
+                "Duration (s)": metrics["Duration (s)"],
+                "Meets target": rank[0] == 0,
+            }
+        )
+    if best is None or best_rank is None:
+        raise ValueError(f"No candidate route could be planned. {skipped[0]['Reason']}")
+    best.metadata["angle_search"] = {
+        "requested_angle": angle_degrees % 180,
+        "minimum_coverage": minimum_coverage,
+        "met_target": best_rank[0] == 0,
+        "candidates": candidates,
+        "skipped": skipped,
+    }
+    return best
