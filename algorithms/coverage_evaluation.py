@@ -75,6 +75,13 @@ def working_width(swath_width: float | None, working_radius: float | None) -> fl
     return swath_width
 
 
+def pass_footprint(line: LineString, width: float, radius: float | None) -> Polygon:
+    """Use the same tool shape for a partial pass and the final evaluation."""
+    if radius is None:
+        return line.buffer(width / 2, cap_style="square")
+    return line.buffer(radius, quad_segs=64, cap_style="round")
+
+
 def evaluate_coverage(
     area: Polygon,
     survey_passes: Iterable[LineString],
@@ -97,16 +104,13 @@ def evaluate_coverage(
             or line.length <= 0
         ):
             raise ValueError("Each survey pass must be a finite XY LineString of positive length.")
-        if working_radius is None:
-            swaths.append(line.buffer(width / 2, cap_style="square"))
-        else:
-            swaths.append(line.buffer(working_radius, quad_segs=64, cap_style="round"))
+        swaths.append(pass_footprint(line, width, working_radius))
 
     # Merge neighboring groups in pairs instead of overlaying each new pass on
     # an ever larger polygon. A location covered by both groups is a repeat.
     # Snap only at coordinate roundoff scale. The nearly coincident sides of
     # rotated, abutting capsules can otherwise swallow an entire neighbouring pass.
-    grid = 8 * math.ulp(max(map(abs, area.bounds)))
+    grid = coordinate_tolerance(area) / 8
     overlaps: list[BaseGeometry] = []
     while len(swaths) > 1:
         first, second = swaths.popleft(), swaths.popleft()

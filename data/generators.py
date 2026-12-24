@@ -14,7 +14,7 @@ TRACK_DATASETS = (
     "Constant acceleration",
     "Piecewise maneuver",
 )
-AREA_DATASETS = ("Rectangle", "Concave area", "Area with obstacle")
+AREA_DATASETS = ("Rectangle", "Irregular site", "Concave area", "Area with obstacle")
 MISSED_DATASET = "Missed detections"
 
 
@@ -150,9 +150,32 @@ def generate_track(
 
 
 def generate_area(kind: str = "Rectangle") -> Polygon:
-    """Small fixed polygons, including concavity and an excluded interior obstacle."""
+    """Local Cartesian sites with concavities and excluded obstacles."""
     if kind == "Rectangle":
         return box(0, 0, 120, 80)
+    if kind == "Irregular site":
+        return Polygon(
+            [
+                (0, 14),
+                (20, 0),
+                (153, 0),
+                (180, 18),
+                (180, 86),
+                (156, 110),
+                (115, 110),
+                (115, 85),
+                (91, 85),
+                (78, 110),
+                (20, 110),
+                (0, 93),
+            ],
+            holes=[
+                [(19, 32), (44, 32), (44, 79), (19, 79)],
+                [(70, 19), (93, 28), (84, 54), (60, 46)],
+                [(116, 18), (152, 18), (152, 38), (116, 38)],
+                [(133, 62), (146, 53), (163, 64), (153, 81), (135, 78)],
+            ],
+        )
     if kind == "Concave area":
         return Polygon(
             [(0, 0), (120, 0), (120, 80), (75, 80), (75, 35), (45, 35), (45, 80), (0, 80)]

@@ -1,6 +1,5 @@
 """Clipped parallel survey passes and their coverage footprint."""
 
-import heapq
 import math
 
 import numpy as np
@@ -15,10 +14,10 @@ from algorithms.coverage_evaluation import (
     coordinate_tolerance,
     evaluate_coverage,
     evaluate_coverage_route,
-    navigable_area,
     validate_area,
     working_width,
 )
+from algorithms.coverage_routing import Pass, route_passes
 from core.result import AlgorithmResult
 
 __all__ = [
@@ -28,8 +27,6 @@ __all__ = [
     "plan_lawn_mower_coverage",
 ]
 
-type XY = tuple[float, float]
-
 
 def _line_parts(geometry: BaseGeometry) -> list[LineString]:
     if isinstance(geometry, LineString):
@@ -37,66 +34,6 @@ def _line_parts(geometry: BaseGeometry) -> list[LineString]:
     if isinstance(geometry, BaseMultipartGeometry):
         return [line for part in geometry.geoms for line in _line_parts(part)]
     return []
-
-
-class _TransitRouter:
-    """Shortest in-polygon turns, reusing vertex visibility within one plan."""
-
-    def __init__(self, area: Polygon):
-        self.navigable = navigable_area(area)
-        shapely.prepare(self.navigable)
-        self.vertices = [
-            (x, y) for ring in (area.exterior, *area.interiors) for x, y in ring.coords[:-1]
-        ]
-        self.edges: dict[XY, list[tuple[int, float]]] = {}
-
-    def _visible_vertices(self, point: XY) -> list[tuple[int, float]]:
-        lines = shapely.linestrings([[point, vertex] for vertex in self.vertices])
-        visible = shapely.covers(self.navigable, lines)
-        # Indices 0 and 1 are reserved for the endpoints of the current turn.
-        return [
-            (i + 2, math.dist(point, self.vertices[i]))
-            for i in np.flatnonzero(visible).tolist()
-            if point != self.vertices[i]
-        ]
-
-    def connect(self, start: XY, end: XY) -> list[XY]:
-        if start == end:
-            return [start]
-        if self.navigable.covers(LineString([start, end])):
-            return [start, end]
-
-        # Dijkstra on the visibility graph. Only visit vertices needed by a blocked turn.
-        nodes = [start, end, *self.vertices]
-        distances = [math.inf] * len(nodes)
-        distances[0] = 0.0
-        previous: dict[int, int] = {}
-        queue = [(0.0, 0)]
-        while queue:
-            distance, current = heapq.heappop(queue)
-            if distance > distances[current]:
-                continue
-            if current == 1:
-                route = [1]
-                while route[-1] != 0:
-                    route.append(previous[route[-1]])
-                return [nodes[i] for i in reversed(route)]
-            point = nodes[current]
-            if current == 0:
-                neighbors = self._visible_vertices(start)
-            elif self.navigable.covers(LineString([point, end])):
-                neighbors = [(1, math.dist(point, end))]
-            else:
-                if point not in self.edges:
-                    self.edges[point] = self._visible_vertices(point)
-                neighbors = self.edges[point]
-            for neighbor, weight in neighbors:
-                candidate = distance + weight
-                if candidate < distances[neighbor]:
-                    distances[neighbor] = candidate
-                    previous[neighbor] = current
-                    heapq.heappush(queue, (candidate, neighbor))
-        raise ValueError("Could not connect survey passes within the polygon.")
 
 
 def _align_lane_edges(area: Polygon, first_y: float, spacing: float) -> Polygon:
@@ -157,6 +94,20 @@ def _lane_grid(area: Polygon, spacing: float, inset: bool) -> tuple[float, float
     return ymin + lower * pitch, pitch, gaps + 1
 
 
+def _edge_passes(domain: Polygon, lanes: list[Pass]) -> list[Pass]:
+    """Follow centre limits once, skipping stretches already driven as lanes."""
+    remaining = domain.boundary.difference(MultiLineString(lanes))
+    # Join fragments split at lane endpoints. One continuous contour is one
+    # pass, so its own bends do not count as repeated coverage.
+    edges = shapely.line_merge(remaining)
+    tolerance = coordinate_tolerance(domain)
+    return [
+        tuple((x, y) for x, y in line.coords)
+        for line in _line_parts(edges.simplify(tolerance))
+        if line.length > tolerance
+    ]
+
+
 def _validate_planning(
     area: Polygon,
     spacing: float,
@@ -166,6 +117,8 @@ def _validate_planning(
     speed: float,
     keep_disc_inside: bool,
     return_to_start: bool,
+    reduce_transit: bool,
+    edge_passes: bool,
 ) -> float | None:
     validate_area(area)
     for name, value in (("spacing", spacing), ("speed", speed)):
@@ -173,8 +126,11 @@ def _validate_planning(
             raise ValueError(f"{name} must be finite and positive.")
     if isinstance(angle_degrees, bool) or not math.isfinite(angle_degrees):
         raise ValueError("angle_degrees must be finite.")
-    if not isinstance(keep_disc_inside, bool) or not isinstance(return_to_start, bool):
-        raise ValueError("keep_disc_inside and return_to_start must be booleans.")
+    flags = (keep_disc_inside, return_to_start, reduce_transit, edge_passes)
+    if not all(isinstance(flag, bool) for flag in flags):
+        raise ValueError("Coverage options must be booleans.")
+    if edge_passes and (working_radius is None or not keep_disc_inside):
+        raise ValueError("Edge passes require a working disc kept inside the target.")
     if swath_width is None and working_radius is None:
         return spacing
     working_width(swath_width, working_radius)
@@ -189,13 +145,16 @@ def plan_lawn_mower_coverage(
     working_radius: float | None = None,
     keep_disc_inside: bool = True,
     return_to_start: bool = False,
+    reduce_transit: bool = False,
+    edge_passes: bool = False,
     angle_degrees: float = 0.0,
     speed: float = 5.0,
 ) -> AlgorithmResult:
     """Plan alternating survey lanes, optionally returning along a transit route.
 
     Strip width defaults to spacing. A contained disc instead uses spacing as
-    an upper bound and restricts all travel to the inset polygon.
+    an upper bound and restricts all travel to the inset polygon. Optional
+    edge passes follow its contours. Reordering includes any return cost.
     """
     swath_width = _validate_planning(
         area,
@@ -206,6 +165,8 @@ def plan_lawn_mower_coverage(
         speed,
         keep_disc_inside,
         return_to_start,
+        reduce_transit,
+        edge_passes,
     )
     clearance = working_radius if keep_disc_inside else None
     domain = disc_centre_area(area, clearance) if clearance is not None else area
@@ -216,11 +177,8 @@ def plan_lawn_mower_coverage(
     xmin, _, xmax, _ = rotated.bounds
     first_y, pitch, rows = _lane_grid(rotated, spacing, clearance is not None)
     rotated = _align_lane_edges(rotated, first_y, pitch)
-    router = _TransitRouter(rotated)
     margin = max(xmax - xmin, 1.0)
-    pass_ids: list[str] = []
-    pass_count = 0
-    route: list[XY] = []
+    passes: list[Pass] = []
     lane_positions = []
     for row in range(rows):
         y = first_y + row * pitch
@@ -235,26 +193,18 @@ def plan_lawn_mower_coverage(
         for segment in segments:
             left, _, right, _ = segment.bounds
             start, end = ((right, y), (left, y)) if reverse else ((left, y), (right, y))
-            if route:
-                connection = router.connect(route[-1], start)
-                route.extend(connection[1:])
-                pass_ids.extend([""] * (len(connection) - 1))
-            else:
-                route.append(start)
-                pass_ids.append("")
-            pass_count += 1
-            route.append(end)
-            pass_ids.append(str(pass_count))
+            passes.append((start, end))
         if segments:
             lane_positions.append(y)
-    if not route:
+    if not passes:
         raise ValueError("No survey passes intersect the area at this spacing and angle.")
-    last_pass_end = len(route) - 1
-    if return_to_start:
-        connection = router.connect(route[-1], route[0])
-        route.extend(connection[1:])
-        pass_ids.extend([""] * (len(connection) - 1))
-    path = affinity.rotate(LineString(route), angle, origin=origin)
+    lane_count = len(passes)
+    if edge_passes:
+        passes.extend(_edge_passes(rotated, passes))
+    route, comparison = route_passes(
+        rotated, passes, return_to_start=return_to_start, reduce_transit=reduce_transit
+    )
+    path = affinity.rotate(LineString(route.points), angle, origin=origin)
     xy = np.asarray(path.coords)
     distances = np.r_[0, np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))]
     tracks = pd.DataFrame(
@@ -263,7 +213,7 @@ def plan_lawn_mower_coverage(
             "timestamp": distances / speed,
             "x": xy[:, 0],
             "y": xy[:, 1],
-            "pass_id": pass_ids,
+            "pass_id": route.pass_ids,
         }
     )
     plan = evaluate_coverage_route(
@@ -273,8 +223,14 @@ def plan_lawn_mower_coverage(
         measured = float(plan.metrics["Minimum clearance (m)"])
         if measured + coordinate_tolerance(area) < clearance:
             raise ValueError("Route comes too close to a boundary. Try another sweep angle.")
-    if return_to_start and last_pass_end < len(route) - 1:
-        plan.geometry["return_path"] = LineString(xy[last_pass_end:])
+    if route.last_pass_end < len(route.points) - 1:
+        plan.geometry["return_path"] = LineString(xy[route.last_pass_end :])
+    if comparison is not None:
+        plan.metadata["transit_comparison"] = comparison
+    if edge_passes:
+        plan.metadata["edge_pass_numbers"] = [
+            n for n, index in enumerate(route.order, 1) if index >= lane_count
+        ]
     plan.metadata.update(
         lane_positions_m=lane_positions,
         spacing_m=pitch,
@@ -307,6 +263,8 @@ def optimize_sweep_angle(
     working_radius: float | None = None,
     keep_disc_inside: bool = True,
     return_to_start: bool = False,
+    reduce_transit: bool = False,
+    edge_passes: bool = False,
     angle_degrees: float = 0.0,
     speed: float = 5.0,
     minimum_coverage: float = 98.0,
@@ -325,6 +283,8 @@ def optimize_sweep_angle(
         speed,
         keep_disc_inside,
         return_to_start,
+        reduce_transit,
+        edge_passes,
     )
     if isinstance(minimum_coverage, bool) or not 0 <= minimum_coverage <= 100:
         raise ValueError("Minimum coverage must be between 0 and 100 percent.")
@@ -341,6 +301,8 @@ def optimize_sweep_angle(
                 working_radius=working_radius,
                 keep_disc_inside=keep_disc_inside,
                 return_to_start=return_to_start,
+                reduce_transit=reduce_transit,
+                edge_passes=edge_passes,
                 angle_degrees=angle,
                 speed=speed,
             )
