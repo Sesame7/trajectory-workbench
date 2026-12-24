@@ -143,7 +143,9 @@ def test_deterministic_synthetic_spike_is_visible_to_thresholds():
 @pytest.mark.parametrize("datetime", [False, True])
 def test_playback_hides_future_detections_and_cleaned_samples_never_bridge_gaps(datetime):
     times = (
-        pd.date_range("2026-01-01", periods=5, freq="s", tz="UTC") if datetime else [0, 1, 2, 3, 4]
+        pd.date_range("2026-01-01", periods=5, freq="s", tz="UTC").tolist()
+        if datetime
+        else [0, 1, 2, 3, 4]
     )
     original = track([0, 1, 50, 3, 4], timestamps=times)
     result = detect_outliers(original, jump_threshold=10, clean=True)

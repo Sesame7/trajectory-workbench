@@ -39,7 +39,8 @@ def generate_missed_detections(
         raise ValueError("Missing interval must satisfy 0 < start < end < 120 seconds.")
     full = generate_track("Noisy constant velocity", points=points, noise_std=noise_std, seed=seed)
     full["track_id"] = "missed-detections"
-    missing = (full["timestamp"] >= missing_start) & (full["timestamp"] < missing_end)
+    times = full["timestamp"].to_numpy(float)
+    missing = (times >= missing_start) & (times < missing_end)
     if not missing.any():
         raise ValueError("Missing interval must contain at least one expected update.")
     measurements = full.loc[~missing, ["track_id", "timestamp", "x", "y"]].reset_index(drop=True)

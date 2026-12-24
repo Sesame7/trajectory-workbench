@@ -92,7 +92,7 @@ def test_variable_intervals_datetime_equivalence_preservation_and_causality(esti
     numeric = estimator(track).tracks
     assert numeric is not None
     assert len(numeric) == len(track)
-    assert_frame_equal(numeric[["track_id", "timestamp"]], track[["track_id", "timestamp"]])
+    assert_frame_equal(numeric[["track_id", "timestamp"]], track.loc[:, ["track_id", "timestamp"]])
     assert np.isfinite(numeric[STATE].to_numpy()).all()
     np.testing.assert_allclose(numeric[["vx", "vy"]].iloc[-1], [2, -0.5], atol=0.01)
     assert_frame_equal(track, before)
@@ -106,7 +106,7 @@ def test_variable_intervals_datetime_equivalence_preservation_and_causality(esti
     )
     dated = estimator(track).tracks
     assert dated is not None
-    assert_frame_equal(dated[["track_id", "timestamp"]], track[["track_id", "timestamp"]])
+    assert_frame_equal(dated[["track_id", "timestamp"]], track.loc[:, ["track_id", "timestamp"]])
     np.testing.assert_allclose(dated[STATE], numeric[STATE], atol=1e-10)
 
 
@@ -223,7 +223,7 @@ def test_generators_provide_noise_independent_analytical_truth(kind):
     clean = generate_track(kind, points=101)
     noisy = generate_track(kind, points=101, noise_std=7, seed=19)
     truth_columns = ["x_true", "y_true", "vx_true", "vy_true", "ax_true", "ay_true"]
-    assert_frame_equal(clean[truth_columns], noisy[truth_columns])
+    assert_frame_equal(clean.loc[:, truth_columns], noisy.loc[:, truth_columns])
     assert np.isfinite(clean[truth_columns].to_numpy()).all()
     # Check the exact analytical initial state, not numerical derivatives.
     omega = 2 * np.pi / 120

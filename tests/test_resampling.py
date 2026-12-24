@@ -141,7 +141,8 @@ def test_excessive_grid_and_unrepresentable_timestamps_are_rejected():
         resample_uniform(make_track([1e16, 1e16 + 2]), 0.5)
     origin = pd.Timestamp("2026-01-01")
     with pytest.raises(ValueError, match="timestamp precision"):
-        resample_uniform(make_track([origin, origin + pd.Timedelta(nanoseconds=2)]), 0.1e-9)
+        end = pd.Timestamp("2026-01-01 00:00:00.000000002")
+        resample_uniform(make_track([origin, end]), 0.1e-9)
 
 
 def test_resampled_plot_keeps_original_and_equal_axes_during_playback():

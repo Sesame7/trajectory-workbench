@@ -52,7 +52,7 @@ def test_kalman_improves_deterministic_position_rmse():
     assert result.tracks is not None
     assert len(result.tracks) == len(track)
     assert np.isfinite(result.tracks[["x", "y", "vx", "vy", "sigma_x", "sigma_y"]]).all().all()
-    assert (result.tracks[["sigma_x", "sigma_y"]] >= 0).all().all()
+    assert (result.tracks[["sigma_x", "sigma_y"]].to_numpy() >= 0).all()
     assert_frame_equal(track, before)
     repeated = kalman_cv(track)
     assert repeated.tracks is not None

@@ -59,7 +59,7 @@ def test_preserves_times_ids_index_and_input_without_stale_optional_fields(metho
     output = result.tracks
     assert output is not None
     pd.testing.assert_frame_equal(
-        output[["track_id", "timestamp"]], track[["track_id", "timestamp"]]
+        output.loc[:, ["track_id", "timestamp"]], track.loc[:, ["track_id", "timestamp"]]
     )
     np.testing.assert_array_equal(output[["x", "y"]].iloc[[0, -1]], track[["x", "y"]].iloc[[0, -1]])
     assert list(output.columns) == list(REQUIRED_COLUMNS)
