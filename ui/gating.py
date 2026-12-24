@@ -43,7 +43,7 @@ def gating_details(
             else "All gated candidates."
         )
     )
-    metric_grid(values, columns=4)
+    metric_grid(values)
     if lifecycle is not None:
         with st.container(gap="xsmall"):
             st.caption(

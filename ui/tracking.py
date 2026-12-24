@@ -2,7 +2,6 @@
 
 import streamlit as st
 
-from algorithms.association import ASSOCIATION_METHODS
 from core.playback import format_timestamp
 from core.tracking_diagnostics import DiagnosticValue, TrackingDiagnostics
 from core.tracking_view import TrackerView
@@ -10,11 +9,6 @@ from data.csv_import import MeasurementCSV
 from data.multi_target import MultiTargetScenario
 from data.tracking_evaluation import evaluate_tracker
 from ui.results import metric_grid
-
-COMPLETE_TRACKER_MODES = {
-    "Complete tracker — Greedy": ASSOCIATION_METHODS[0],
-    "Complete tracker — Hungarian": ASSOCIATION_METHODS[1],
-}
 
 
 def tracking_details(
@@ -29,18 +23,10 @@ def tracking_details(
         if isinstance(scenario, MultiTargetScenario)
         else None
     )
-    truth_metrics: dict[str, float | int | str] = {
-        "Correct associations": "N/A",
-        "Incorrect associations": "N/A",
-        "Clutter assignments": "N/A",
-        "Confirmed RMSE (m)": "N/A",
-    }
-    if evaluation is not None:
-        truth_metrics = evaluation.metrics
-    values = {**view.metrics, **truth_metrics}
+    values = {**view.metrics, **(evaluation.metrics if evaluation is not None else {})}
     st.caption(
         f"Scan timestamp: {format_timestamp(view.timestamp)} · "
-        "Created/deleted totals through this scan"
+        "Created and deleted counts are cumulative"
     )
     metric_grid(values)
     st.caption("Active tracks · XY in m · Velocity in m/s")
@@ -98,9 +84,7 @@ def tracking_details(
                 )
             else:
                 st.caption("Truth evaluation is available for synthetic data.")
-            st.caption(
-                "State history through this scan · deleted rows retained; covariance: x,y,vx,vy"
-            )
+            st.caption("State history through this scan · Covariance order x, y, vx, vy")
             st.dataframe(view.history, hide_index=True, width="stretch")
 
 

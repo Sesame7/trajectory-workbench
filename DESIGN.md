@@ -1,16 +1,23 @@
-# UI design
+# Interface conventions
 
-Use one compact scientific workbench. The sidebar contains Data, Analysis, then
-Parameters and Run/Reset. The XY plot is primary. Use the area below it for
-playback, Metrics, and the Events, Data and Diagnostics tabs.
+Use a compact, data-first workbench for Cartesian XY in metres.
 
-- Keep physical X and Y at equal scale. Show units in axis titles, controls and
-  results. Plot recorded values unless the view explicitly represents processing
-  or prediction.
-- Use muted measurements, a blue result line, dashed predictions, and dark
-  reference truth. Combine color with shape, line style or a label for events and
-  lifecycle states. Visually distinguish evaluation overlays from tracker output.
-- Keep tables and metric labels compact. State whether values describe the
-  selected scan, the history through that scan, or the full run.
-- Use native Streamlit controls, Plotly interactions and the shared light theme.
-  Keep labels visible and prefer one small shared style rule over per-view CSS.
+- Keep **Trajectory**, **Tracking** and **Coverage** visible together. Each
+  workspace offers compatible examples and import formats. Keep Run and Reset
+  near the top. Put simulation settings in a disclosure.
+- Only ask for choices that affect the current analysis. Suggest a method when
+  the source changes. Explain units and significant behavior next to the control.
+- Label the input preview and completed results. Changing data, analysis or
+  model parameters clears results, downloads and playback. Changing a display
+  layer or prediction horizon reuses the run. A different time source resets
+  playback.
+- Keep the equal-scale XY plot primary. Use muted measurements, blue results,
+  dashed predictions and dark reference truth. Pair color with symbols, line
+  styles or labels for events and states. Keep truth separate from tracker output.
+- Playback follows timestamps. Step to original samples and interpolate only
+  explicitly modeled motion. Distinguish current-scan values from full-run
+  metrics. Keep downloads independent of the cursor.
+- Use Metrics for key quantities, Events for relevant transitions or flags,
+  Data for tables and downloads, and Diagnostics for deeper comparisons.
+- Prefer native Streamlit controls and Plotly interactions. Keep shared layout
+  adjustments in the app shell and colors in the light theme.

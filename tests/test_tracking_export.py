@@ -11,8 +11,8 @@ from algorithms.tracking import track_measurements
 from data.csv_import import load_measurement_csv
 from data.multi_target import MULTI_TARGET_DATASET
 from data.tracking_export import build_tracker_exports
-from tests.helpers import APP, DATED, NUMERIC, stream, widget
-from ui.tracking import COMPLETE_TRACKER_MODES
+from tests.helpers import APP, DATED, NUMERIC, choose_source, stream, widget
+from ui.analysis import ASSIGNMENTS
 
 SCHEMAS = {
     "track_states.csv": [
@@ -52,7 +52,6 @@ def read_csv(data: bytes) -> pd.DataFrame:
         BytesIO(data),
         dtype={"measurement_id": str},
         keep_default_na=False,
-        float_precision="round_trip",
     )
 
 
@@ -158,7 +157,7 @@ def test_empty_match_table_has_headers_even_with_no_events_or_only_creation(obse
         pytest.param(DATED, id="datetime-csv"),
     ],
 )
-@pytest.mark.parametrize("mode", COMPLETE_TRACKER_MODES)
+@pytest.mark.parametrize("mode", ASSIGNMENTS)
 def test_ui_diagnostics_and_downloads_cover_the_full_run(content, mode, monkeypatch):
     registered: dict[str, bytes] = {}
     download_button = st.download_button
@@ -171,14 +170,14 @@ def test_ui_diagnostics_and_downloads_cover_the_full_run(content, mode, monkeypa
     monkeypatch.setattr(st, "download_button", record)
     app = AppTest.from_file(str(APP), default_timeout=30).run()
     if content is None:
-        widget(app.selectbox, "Synthetic dataset").select(MULTI_TARGET_DATASET).run()
+        choose_source(app, MULTI_TARGET_DATASET)
         last_scan, middle = 120, 12.5
     else:
         upload = BytesIO(content.encode())
         monkeypatch.setattr(st, "file_uploader", lambda *args, **kwargs: upload)
-        widget(app.selectbox, "Data source").select("Multi-target CSV").run()
+        choose_source(app, "Measurement CSV")
         last_scan, middle = 2, 0.5
-    widget(app.selectbox, "Algorithm").select(mode).run()
+    widget(app.selectbox, "Assignment").select(mode).run()
     assert not registered
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
@@ -187,16 +186,16 @@ def test_ui_diagnostics_and_downloads_cover_the_full_run(content, mode, monkeypa
     assert list(registered) == list(SCHEMAS)
     full = registered.copy()
     states = read_csv(full["track_states.csv"])
-    assert states["scan_index"].min() == 0
-    assert states["scan_index"].max() == last_scan
-    assert read_csv(full["associations.csv"])["scan_index"].max() > 0
+    assert states["scan_index"].to_numpy().min() == 0
+    assert states["scan_index"].to_numpy().max() == last_scan
+    assert read_csv(full["associations.csv"])["scan_index"].to_numpy().max() > 0
     summary = next(table.value for table in app.dataframe if "final_timestamp" in table.value)
     totals = next(item.value for item in app.caption if "Tracks ever confirmed" in item.value)
     inputs = next(item.value for item in app.caption if "Min scan interval (s)" in item.value)
     assert ("Zero-measurement scans · **N/A**" in inputs) == (content is not None)
     assert f"Scans · **{last_scan + 1}**" in inputs
     assert "Runtime (ms)" in totals
-    assert summary["measurement_updates"].sum() > 0
+    assert summary["measurement_updates"].to_numpy().sum() > 0
 
     widget(app.toggle, "Playback").set_value(True).run()
     for position in (middle, 0.0):
@@ -204,7 +203,7 @@ def test_ui_diagnostics_and_downloads_cover_the_full_run(content, mode, monkeypa
         widget(app.slider, "Timeline (elapsed seconds)").set_value(position).run()
         assert not app.exception and not app.error
         visible_events = next(table.value for table in app.dataframe if "event" in table.value)
-        assert visible_events["scan_index"].max() < last_scan
+        assert visible_events["scan_index"].to_numpy().max() < last_scan
         assert registered == full
         assert_frame_equal(
             next(table.value for table in app.dataframe if "final_timestamp" in table.value),
@@ -219,8 +218,9 @@ def test_ui_diagnostics_and_downloads_cover_the_full_run(content, mode, monkeypa
 
 def test_teaching_association_run_has_no_export_controls():
     app = AppTest.from_file(str(APP), default_timeout=30).run()
-    widget(app.selectbox, "Synthetic dataset").select(MULTI_TARGET_DATASET).run()
-    widget(app.selectbox, "Algorithm").select(ASSOCIATION_METHODS[0]).run()
+    choose_source(app, MULTI_TARGET_DATASET)
+    widget(app.selectbox, "Analysis").select("Data association").run()
+    widget(app.selectbox, "Assignment").select("Greedy").run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
     assert widget(app.metric, "Matched pairs")

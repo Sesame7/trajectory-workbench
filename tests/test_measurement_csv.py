@@ -5,12 +5,11 @@ import pytest
 from pandas.testing import assert_frame_equal, assert_series_equal
 from streamlit.testing.v1 import AppTest
 
-from algorithms.association import ASSOCIATION_METHODS
 from algorithms.tracking import track_measurements
 from core.tracking_view import tracker_view
 from data.csv_import import load_measurement_csv
-from tests.helpers import APP, DATED, NUMERIC, widget
-from ui.tracking import COMPLETE_TRACKER_MODES
+from tests.helpers import APP, DATED, NUMERIC, choose_source, widget
+from ui.analysis import ASSIGNMENTS
 from visualization.tracking_plot import tracking_figure
 
 HEADER = "timestamp,measurement_id,x,y\n"
@@ -142,7 +141,7 @@ def test_invalid_encoding():
 
 
 @pytest.mark.parametrize("content", [NUMERIC, DATED])
-@pytest.mark.parametrize("mode", COMPLETE_TRACKER_MODES)
+@pytest.mark.parametrize("mode", ASSIGNMENTS)
 def test_ui_csv_complete_modes_and_playback_without_truth(content, mode, monkeypatch):
     import algorithms.tracking as tracking
 
@@ -157,12 +156,12 @@ def test_ui_csv_complete_modes_and_playback_without_truth(content, mode, monkeyp
 
     monkeypatch.setattr(tracking, "track_measurements", record)
     app = AppTest.from_file(str(APP), default_timeout=30).run()
-    widget(app.selectbox, "Data source").select("Multi-target CSV").run()
+    choose_source(app, "Measurement CSV")
     assert not app.exception and not app.error
-    assert widget(app.selectbox, "Function").value == "Multi-target tracking"
-    assert widget(app.selectbox, "Algorithm").options == list(COMPLETE_TRACKER_MODES)
+    assert all(w.label != "Analysis" for w in app.selectbox)
+    assert widget(app.selectbox, "Assignment").options == list(ASSIGNMENTS)
     assert any("5 measurements · 3 scans" in c.value for c in app.caption)
-    widget(app.selectbox, "Algorithm").select(mode).run()
+    widget(app.selectbox, "Assignment").select(mode).run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
     for label in (
@@ -171,7 +170,7 @@ def test_ui_csv_complete_modes_and_playback_without_truth(content, mode, monkeyp
         "Clutter assignments",
         "Confirmed RMSE (m)",
     ):
-        assert widget(app.metric, label).value == "N/A"
+        assert label not in {m.label for m in app.metric}
     widget(app.toggle, "Playback").set_value(True).run()
     initial = app.dataframe[0].value.copy()
     widget(app.button, "Next").click().run()
@@ -185,10 +184,10 @@ def test_ui_csv_complete_modes_and_playback_without_truth(content, mode, monkeyp
     app.run()
     assert not app.metric
     widget(app.button, "Run").click().run()
-    assert widget(app.metric, "Correct associations").value == "N/A"
+    assert "Correct associations" not in {m.label for m in app.metric}
     assert "truth_target_id" not in inputs[-1]
-    widget(app.toggle, "Playback").set_value(True).run()
-    assert widget(app.button, "Play").disabled  # Single-scan files are supported.
+    assert not app.toggle  # A single scan has no playback interval.
+    assert widget(app.metric, "Active tracks").value == "1"
     upload[0] = BytesIO(b"timestamp,x,y\n0,invalid,2\n")
     app.run()
     assert not app.exception and app.error
@@ -198,14 +197,15 @@ def test_ui_csv_complete_modes_and_playback_without_truth(content, mode, monkeyp
 def test_csv_without_upload_and_switch_back_to_synthetic(monkeypatch):
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: None)
     app = AppTest.from_file(str(APP), default_timeout=30).run()
-    widget(app.selectbox, "Synthetic dataset").select("Three-target crossing").run()
-    widget(app.selectbox, "Data source").select("Multi-target CSV").run()
+    choose_source(app, "Three-target crossing")
+    choose_source(app, "Measurement CSV")
     assert not app.exception and widget(app.button, "Run").disabled
-    assert any("Choose a valid measurement CSV" in item.value for item in app.info)
-    widget(app.selectbox, "Data source").select("Synthetic").run()
-    widget(app.selectbox, "Synthetic dataset").select("Three-target crossing").run()
-    assert widget(app.selectbox, "Algorithm").options == [
+    assert "timestamp,x,y" in app.code[0].value
+    assert app.get("download_button")[0].proto.label == "Download example CSV"
+    choose_source(app, "Three-target crossing")
+    assert widget(app.selectbox, "Analysis").options == [
+        "Complete tracker",
+        "Data association",
         "Euclidean gating",
-        *ASSOCIATION_METHODS,
-        *COMPLETE_TRACKER_MODES,
     ]
+    assert widget(app.selectbox, "Assignment").options == list(ASSIGNMENTS)

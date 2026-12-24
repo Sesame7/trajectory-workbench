@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 
 from algorithms import estimation
 from data.generators import _maneuver_state, generate_track
-from tests.helpers import APP, widget
+from tests.helpers import APP, choose_source, widget
 from visualization.trajectory_plot import trajectory_figure
 
 TRUTH = ["x_true", "y_true", "vx_true", "vy_true", "ax_true", "ay_true"]
@@ -18,10 +18,10 @@ def test_maneuver_deterministic_noise_independent_analytical_truth():
     clean = generate_track("Piecewise maneuver", points=401)
     noisy = generate_track("Piecewise maneuver", points=401, noise_std=3, seed=7)
     assert_frame_equal(noisy, generate_track("Piecewise maneuver", noise_std=3, seed=7))
-    assert_frame_equal(clean[TRUTH], noisy[TRUTH])
+    assert_frame_equal(clean.loc[:, TRUTH], noisy.loc[:, TRUTH])
     thin = generate_track("Piecewise maneuver", points=5)
     assert_frame_equal(
-        thin[TRUTH].reset_index(drop=True), clean.iloc[::100][TRUTH].reset_index(drop=True)
+        thin.loc[:, TRUTH].reset_index(drop=True), clean.loc[::100, TRUTH].reset_index(drop=True)
     )
     np.testing.assert_allclose(
         thin[["x_true", "y_true"]], [[0, 20], [60, 50], [165, 35], [315, -25], [420, -67]]
@@ -86,7 +86,7 @@ def test_comparison_matches_individual_states_and_full_trajectory_metrics(dateti
         assert individual.tracks is not None and result.tracks is not None
         assert_frame_equal(result.tracks, individual.tracks)
         assert_frame_equal(
-            result.tracks[["track_id", "timestamp"]], track[["track_id", "timestamp"]]
+            result.tracks.loc[:, ["track_id", "timestamp"]], track.loc[:, ["track_id", "timestamp"]]
         )
         for column in table.columns[1:]:
             assert table.iloc[row][column] == result.metrics[column]
@@ -160,12 +160,12 @@ def test_comparison_plot_playback_and_full_run_bounds_do_not_mutate_results():
 
 def test_comparison_ui_playback_parameter_changes_and_single_mode_regression():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select("Piecewise maneuver").run()
-    assert widget(app.selectbox, "Function").value == "State estimation"
-    assert not widget(app.checkbox, "Compare estimators").value
+    choose_source(app, "Piecewise maneuver")
+    assert widget(app.selectbox, "Analysis").value == "State estimation"
+    assert widget(app.selectbox, "Estimator").value == "Alpha-Beta"
     widget(app.number_input, "Alpha (position gain)").set_value(0.5).run()
-    widget(app.checkbox, "Compare estimators").set_value(True).run()
-    assert widget(app.selectbox, "Algorithm").disabled
+    widget(app.selectbox, "Estimator").select("Compare all").run()
+    assert widget(app.selectbox, "Estimator").value == "Compare all"
     assert widget(app.number_input, "Alpha (position gain)").value == 0.5
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
@@ -176,11 +176,11 @@ def test_comparison_ui_playback_parameter_changes_and_single_mode_regression():
     widget(app.slider, "Timeline (elapsed seconds)").set_value(60.0).run()
     assert not app.exception
     assert_frame_equal(table, app.dataframe[0].value)
-    widget(app.number_input, "Jerk process noise std (m/s^2.5)").set_value(0.05).run()
+    widget(app.number_input, "CA jerk noise (m/s^2.5)").set_value(0.05).run()
     assert not widget(app.toggle, "Playback").value
     assert len(app.dataframe) == 1  # Only input data; no stale comparison table.
     widget(app.button, "Run").click().run()
-    widget(app.checkbox, "Compare estimators").set_value(False).run()
+    widget(app.selectbox, "Estimator").select("Alpha-Beta").run()
     assert len(app.dataframe) == 1
     assert widget(app.number_input, "Alpha (position gain)").value == 0.5
     widget(app.button, "Run").click().run()
@@ -189,16 +189,18 @@ def test_comparison_ui_playback_parameter_changes_and_single_mode_regression():
     assert len(app.dataframe) == 1 and len(app.dataframe[0].value) == 401
     assert "estimator" not in app.dataframe[0].value
     widget(app.button, "Reset").click().run()
-    assert widget(app.selectbox, "Function").value == "Simplification"
+    assert widget(app.selectbox, "Analysis").value == "Simplification"
 
 
 def test_comparison_csv_no_truth_ui(monkeypatch):
     content = BytesIO(b"track_id,timestamp,x,y\na,0,0,0\na,1,2,1\na,3,6,2\n")
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: content)
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Data source").select("CSV").run()
-    widget(app.selectbox, "Function").select("State estimation").run()
-    widget(app.checkbox, "Compare estimators").set_value(True).run()
+    choose_source(app, "Trajectory CSV")
+    widget(app.selectbox, "Analysis").select("State estimation").run()
+    widget(app.selectbox, "Estimator").select("Compare all").run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
-    assert app.dataframe[0].value["Position RMSE (m)"].tolist() == ["N/A"] * 3
+    table = app.dataframe[0].value
+    assert "Position RMSE (m)" not in table
+    assert table["Mean correction (m)"].ge(0).tolist() == [True] * 3

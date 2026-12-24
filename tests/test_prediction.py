@@ -11,7 +11,7 @@ from algorithms.estimation import alpha_beta, compare_estimators, estimate_kalma
 from algorithms.prediction import predict_state, prediction_endpoint_error
 from data.csv_import import load_csv_trajectory
 from data.generators import generate_track
-from tests.helpers import APP, widget
+from tests.helpers import APP, choose_source, widget
 from visualization.trajectory_plot import trajectory_figure
 
 
@@ -203,8 +203,8 @@ def prediction_trace(app):
 @pytest.mark.parametrize("method", ["Alpha-Beta", "Kalman CV", "Kalman CA"])
 def test_ui_prediction_playback_controls_and_comparison_regression(method):
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select("Piecewise maneuver").run()
-    widget(app.selectbox, "Algorithm").select(method).run()
+    choose_source(app, "Piecewise maneuver")
+    widget(app.selectbox, "Estimator").select(method).run()
     assert not widget(app.checkbox, "Show prediction").value
     widget(app.button, "Run").click().run()
     metrics = [(m.label, m.value) for m in app.metric]
@@ -224,7 +224,7 @@ def test_ui_prediction_playback_controls_and_comparison_regression(method):
     assert widget(app.slider, "Timeline (elapsed seconds)").value == 30.1
     assert float(prediction_trace(app)["customdata"][-1][1]) == pytest.approx(35.1)
     assert [(m.label, m.value) for m in app.metric] == metrics
-    widget(app.checkbox, "Compare estimators").check().run()
+    widget(app.selectbox, "Estimator").select("Compare all").run()
     assert not any(c.label == "Show prediction" for c in app.checkbox)
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
@@ -239,8 +239,8 @@ def test_ui_csv_datetime_prediction_without_truth(monkeypatch):
     )
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: content)
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Data source").select("CSV").run()
-    widget(app.selectbox, "Function").select("State estimation").run()
+    choose_source(app, "Trajectory CSV")
+    widget(app.selectbox, "Analysis").select("State estimation").run()
     widget(app.checkbox, "Show prediction").check().run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error

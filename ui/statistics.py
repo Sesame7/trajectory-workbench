@@ -4,11 +4,12 @@ import streamlit as st
 
 from core.playback import format_timestamp
 from core.statistics import TrajectoryStatistics
+from ui.results import format_metric
 
 
 def track_statistics_view(stats: TrajectoryStatistics) -> None:
     def value(number: float | None, unit: str) -> str:
-        return "N/A" if number is None else f"{number:,.3f} {unit}"
+        return "N/A" if number is None else f"{format_metric(number, digits=3)} {unit}"
 
     with st.container(gap="xsmall"):
         st.markdown("**Selected track statistics**")

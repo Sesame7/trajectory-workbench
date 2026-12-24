@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 from algorithms.association import ASSOCIATION_METHODS, associate_timeline
 from algorithms.gating import predict_gate_timeline
 from algorithms.lifecycle_replay import replay_association_lifecycle
-from tests.helpers import APP, widget
+from tests.helpers import APP, choose_source, widget
 
 
 @pytest.fixture(params=ASSOCIATION_METHODS)
@@ -175,7 +175,7 @@ def test_datetime_timeline_and_future_pairs_do_not_change_prefix(associated):
     dated = replace(
         associated, tracks=tracks, metadata={**associated.metadata, "association_pairs": pairs}
     )
-    reference = start + pd.Timedelta(seconds=4)
+    reference = pd.Timestamp("2026-01-01T00:00:04Z")
     assert isinstance(reference, pd.Timestamp)
     view = replay_association_lifecycle(dated, reference)
     assert view.timestamp == reference
@@ -190,8 +190,9 @@ def test_datetime_timeline_and_future_pairs_do_not_change_prefix(associated):
 @pytest.mark.parametrize("method", ASSOCIATION_METHODS)
 def test_ui_lifecycle_status_events_and_backward_forward_seek(method):
     app = AppTest.from_file(str(APP), default_timeout=30).run()
-    widget(app.selectbox, "Synthetic dataset").select("Three-target crossing").run()
-    widget(app.selectbox, "Algorithm").select(method).run()
+    choose_source(app, "Three-target crossing")
+    widget(app.selectbox, "Analysis").select("Data association").run()
+    widget(app.selectbox, "Assignment").select(method.split()[0]).run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
     widget(app.toggle, "Playback").set_value(True).run()
@@ -214,6 +215,6 @@ def test_ui_lifecycle_status_events_and_backward_forward_seek(method):
             assert_frame_equal(active, old_active)
             assert_frame_equal(events, old_events)
         snapshots[time] = counts, active.copy(), events.copy()
-    widget(app.selectbox, "Algorithm").select("Euclidean gating").run()
+    widget(app.selectbox, "Analysis").select("Euclidean gating").run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not any(c.value.startswith("Lifecycle ·") for c in app.caption)

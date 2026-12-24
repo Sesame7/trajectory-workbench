@@ -5,7 +5,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from data.generators import generate_area, generate_track
-from tests.helpers import APP, widget
+from tests.helpers import APP, choose_source, widget
 from visualization.trajectory_plot import trajectory_figure
 
 
@@ -13,7 +13,7 @@ from visualization.trajectory_plot import trajectory_figure
     ("dataset", "function", "metric", "value"),
     [
         ("Figure eight", "Simplification", "Output points", "60"),
-        ("Noisy constant velocity", "Filtering", "Measurements", "401"),
+        ("Noisy constant velocity", "State estimation", "Measurements", "401"),
         ("Figure eight", "Pattern detection", "Detected", "Yes"),
         ("Circle", "Pattern detection", "Detected", "No"),
         ("Rectangle", "Coverage planning", "Survey passes", "8"),
@@ -23,8 +23,9 @@ from visualization.trajectory_plot import trajectory_figure
 )
 def test_ui_runs_each_demo(dataset, function, metric, value):
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select(dataset).run()
-    widget(app.selectbox, "Function").select(function).run()
+    choose_source(app, dataset)
+    if function != "Coverage planning":
+        widget(app.selectbox, "Analysis").select(function).run()
     widget(app.button, "Run").click().run()
     assert not app.exception
     assert not app.error
@@ -42,22 +43,27 @@ def test_changed_controls_hide_stale_results_and_reset_defaults():
     widget(app.number_input, "Target points").set_value(20).run()
     assert not app.exception
     assert not app.metric
-    assert "press Run" in app.info[0].value
+    assert any("Preview" in m.value for m in app.markdown)
+    widget(app.number_input, "Target points").set_value(60).run()
+    assert not app.metric  # Returning to previous settings must not restore stale results.
+    widget(app.number_input, "Target points").set_value(20).run()
     widget(app.button, "Run").click().run()
     assert widget(app.metric, "Output points").value == "20"
-    widget(app.selectbox, "Synthetic dataset").select("Area with obstacle").run()
+    choose_source(app, "Area with obstacle")
     assert not app.metric
     widget(app.button, "Reset").click().run()
     assert not app.exception
-    assert widget(app.selectbox, "Synthetic dataset").value == "Figure eight"
-    assert widget(app.selectbox, "Function").value == "Simplification"
+    assert widget(app.selectbox, "Data source").value == "Figure eight"
+    assert widget(app.selectbox, "Analysis").value == "Simplification"
     assert widget(app.number_input, "Target points").value == 60
     assert not app.metric
 
 
 def test_lttb_bucket_strategy_on_irregular_dataset():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select("Irregular sampling").run()
+    choose_source(app, "Irregular sampling")
+    assert widget(app.selectbox, "Analysis").value == "Resampling"
+    widget(app.selectbox, "Analysis").select("Simplification").run()
     assert widget(app.selectbox, "Bucket strategy").value == "Equal sample count"
     widget(app.button, "Run").click().run()
     assert widget(app.metric, "Output points").value == "60"
@@ -80,11 +86,11 @@ def test_lttb_bucket_strategy_on_irregular_dataset():
 @pytest.mark.parametrize("method", ["Alpha-Beta", "Kalman CV", "Kalman CA"])
 def test_state_estimation_synthetic_workflow_and_stale_results(method):
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select(
-        "Constant acceleration" if method == "Kalman CA" else "Noisy constant velocity"
-    ).run()
-    widget(app.selectbox, "Function").select("State estimation").run()
-    widget(app.selectbox, "Algorithm").select(method).run()
+    choose_source(
+        app, "Constant acceleration" if method == "Kalman CA" else "Noisy constant velocity"
+    )
+    widget(app.selectbox, "Analysis").select("State estimation").run()
+    widget(app.selectbox, "Estimator").select(method).run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
     assert widget(app.metric, "Measurements").value == "401"
@@ -103,7 +109,7 @@ def test_state_estimation_synthetic_workflow_and_stale_results(method):
     widget(app.button, "Next").click().run()
     assert not app.exception
     assert any("Current timestamp: 0.30 s" in caption.value for caption in app.caption)
-    widget(app.selectbox, "Algorithm").select(
+    widget(app.selectbox, "Estimator").select(
         "Kalman CV" if method != "Kalman CV" else "Alpha-Beta"
     ).run()
     assert not app.metric
@@ -115,9 +121,9 @@ def test_state_estimation_csv_without_truth(method, monkeypatch):
     content = BytesIO(b"track_id,timestamp,x,y\na,10,0,0\na,12,4,2\na,15,10,5\n")
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: content)
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Data source").select("CSV").run()
-    widget(app.selectbox, "Function").select("State estimation").run()
-    widget(app.selectbox, "Algorithm").select(method).run()
+    choose_source(app, "Trajectory CSV")
+    widget(app.selectbox, "Analysis").select("State estimation").run()
+    widget(app.selectbox, "Estimator").select(method).run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
     assert widget(app.metric, "Measurements").value == "3"
@@ -127,7 +133,9 @@ def test_state_estimation_csv_without_truth(method, monkeypatch):
         "Mean position error (m)",
         "Max position error (m)",
     ]:
-        assert widget(app.metric, name).value == "N/A"
+        assert name not in {metric.label for metric in app.metric}
+    assert widget(app.metric, "Mean correction (m)").value != "N/A"
+    assert widget(app.metric, "Mean estimated speed (m/s)").value != "N/A"
     assert app.dataframe[0].value["timestamp"].tolist() == [10, 12, 15]
     assert {"vx", "vy"}.issubset(app.dataframe[0].value.columns)
     chart = json.loads(app.get("plotly_chart")[0].proto.spec)
@@ -147,12 +155,14 @@ def test_preview_plots_have_equal_physical_axes_and_no_smoothing():
 
 def test_dataset_recommendation_persists_through_run_and_sample_count_decreases():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select("Noisy constant velocity").run()
-    assert widget(app.selectbox, "Function").value == "Filtering"
+    choose_source(app, "Noisy constant velocity")
+    assert widget(app.selectbox, "Analysis").value == "State estimation"
     widget(app.button, "Run").click().run()
-    assert widget(app.selectbox, "Function").value == "Filtering"
-    assert widget(app.metric, "Filtered RMSE (m)")
-    widget(app.selectbox, "Synthetic dataset").select("Figure eight").run()
+    assert widget(app.selectbox, "Analysis").value == "State estimation"
+    assert widget(app.selectbox, "Estimator").value == "Kalman CV"
+    assert widget(app.metric, "Measurement RMSE (m)")
+    assert widget(app.metric, "Position RMSE (m)")
+    choose_source(app, "Figure eight")
     widget(app.number_input, "Target points").set_value(300).run()
     widget(app.slider, "Samples").set_value(101).run()
     widget(app.button, "Run").click().run()
@@ -196,10 +206,10 @@ def test_playback_resets_on_inputs_run_and_reset_and_is_available_for_coverage_r
     assert not widget(app.toggle, "Playback").value
     widget(app.toggle, "Playback").set_value(True).run()
     widget(app.button, "Play").click().run()
-    widget(app.selectbox, "Synthetic dataset").select("Circle").run()
+    choose_source(app, "Circle")
     assert not app.session_state["trajectory_clock"].playing
     assert not widget(app.toggle, "Playback").value
-    widget(app.selectbox, "Synthetic dataset").select("Area with obstacle").run()
+    choose_source(app, "Area with obstacle")
     assert not app.toggle
     widget(app.button, "Run").click().run()
     widget(app.toggle, "Playback").set_value(True).run()
@@ -213,7 +223,7 @@ def test_playback_resets_on_inputs_run_and_reset_and_is_available_for_coverage_r
 
 def test_coverage_swath_width_control_updates_metrics_and_plot():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select("Rectangle").run()
+    choose_source(app, "Rectangle")
     assert widget(app.number_input, "Lane spacing (m)").value == 10.0
     width = widget(app.number_input, "Swath width (m)")
     assert width.value == 10.0
@@ -235,7 +245,7 @@ def test_csv_selection_playback_and_file_changes_clear_stale_results(monkeypatch
     upload = [BytesIO(b"track_id,timestamp,x,y\na,10,0,0\nb,50,4,5\na,12,2,1\nb,55,6,8\n")]
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: upload[0])
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Data source").select("CSV").run()
+    choose_source(app, "Trajectory CSV")
     assert not app.exception
     assert not app.error
     assert any("4 rows · 2 tracks · 2 selected rows" in c.value for c in app.caption)
@@ -248,7 +258,7 @@ def test_csv_selection_playback_and_file_changes_clear_stale_results(monkeypatch
     assert not app.metric
     assert not widget(app.toggle, "Playback").value
     assert set(app.dataframe[0].value["track_id"]) == {"b"}
-    widget(app.selectbox, "Function").select("Filtering").run()
+    widget(app.selectbox, "Analysis").select("State estimation").run()
     widget(app.button, "Run").click().run()
     assert widget(app.metric, "Measurements").value == "2"
     widget(app.toggle, "Playback").set_value(True).run()
@@ -266,21 +276,20 @@ def test_csv_selection_playback_and_file_changes_clear_stale_results(monkeypatch
     assert not app.metric
     assert not app.toggle
     widget(app.button, "Reset").click().run()
-    assert widget(app.selectbox, "Data source").value == "Synthetic"
-    assert widget(app.selectbox, "Synthetic dataset").value == "Figure eight"
+    assert widget(app.radio, "Workspace").value == "Trajectory"
+    assert widget(app.selectbox, "Data source").value == "Figure eight"
 
 
 def test_csv_datetime_preview_and_single_sample_are_usable(monkeypatch):
     upload = [BytesIO(b"track_id,timestamp,x,y\na,2026-01-01T00:00:00Z,1,2\n")]
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: upload[0])
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Data source").select("CSV").run()
+    choose_source(app, "Trajectory CSV")
     widget(app.button, "Run").click().run()
     assert not app.exception
     assert widget(app.metric, "Output points").value == "1"
-    widget(app.toggle, "Playback").set_value(True).run()
-    assert widget(app.button, "Play").disabled
-    assert any("Current timestamp: 2026-01-01 00:00:00+00:00" in c.value for c in app.caption)
+    assert not app.toggle
+    assert any("Timestamp: 2026-01-01 00:00:00+00:00" in c.value for c in app.caption)
     assert any("Timestamp: UTC datetime" in c.value for c in app.caption)
     upload[0] = BytesIO(
         b"track_id,timestamp,x,y\na,2026-01-01T00:00:00Z,1,2\na,2026-01-01T00:00:03Z,4,6\n"
@@ -296,22 +305,22 @@ def test_csv_datetime_preview_and_single_sample_are_usable(monkeypatch):
 def test_csv_without_file_is_safe_after_coverage(monkeypatch):
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: None)
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select("Rectangle").run()
+    choose_source(app, "Rectangle")
     widget(app.button, "Run").click().run()
-    widget(app.selectbox, "Data source").select("CSV").run()
+    choose_source(app, "Trajectory CSV")
     assert not app.exception
     assert not app.error
     assert not app.metric
     assert not app.toggle
     assert widget(app.button, "Run").disabled
-    assert widget(app.selectbox, "Function").value == "Simplification"
-    assert "Choose a valid trajectory CSV" in app.info[0].value
+    assert [w.label for w in app.selectbox] == ["Data source"]
+    assert "track_id,timestamp,x,y" in app.code[0].value
 
 
 def test_synthetic_resampling_statistics_and_parameter_changes():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     assert any("Points: **401**" in c.value for c in app.caption)
-    widget(app.selectbox, "Function").select("Preprocessing").run()
+    widget(app.selectbox, "Analysis").select("Resampling").run()
     widget(app.number_input, "Target interval (s)").set_value(2.0).run()
     widget(app.button, "Run").click().run()
     assert not app.exception
@@ -337,10 +346,10 @@ def test_csv_datetime_resampling_and_input_statistics(monkeypatch):
     )
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: content)
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Data source").select("CSV").run()
+    choose_source(app, "Trajectory CSV")
     assert any("Path length: **11.000 m**" in c.value for c in app.caption)
     assert any("Mean speed: **2.200 m/s**" in c.value for c in app.caption)
-    widget(app.selectbox, "Function").select("Preprocessing").run()
+    widget(app.selectbox, "Analysis").select("Resampling").run()
     widget(app.number_input, "Target interval (s)").set_value(2.0).run()
     widget(app.button, "Run").click().run()
     assert not app.exception
@@ -363,12 +372,12 @@ def test_smoothing_methods_parameters_validation_and_playback(monkeypatch, sourc
     )
     monkeypatch.setattr("streamlit.file_uploader", lambda *args, **kwargs: content)
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Data source").select(source).run()
-    widget(app.selectbox, "Function").select("Smoothing").run()
-    assert widget(app.selectbox, "Algorithm").value == "Moving Average"
+    choose_source(app, "Trajectory CSV" if source == "CSV" else "Figure eight")
+    widget(app.selectbox, "Analysis").select("Smoothing").run()
+    assert widget(app.selectbox, "Smoother").value == "Moving Average"
     assert not any(w.label == "Polynomial order" for w in app.number_input)
     for method in ("Moving Average", "Savitzky–Golay"):
-        widget(app.selectbox, "Algorithm").select(method).run()
+        widget(app.selectbox, "Smoother").select(method).run()
         assert not app.metric
         widget(app.button, "Run").click().run()
         assert not app.exception
@@ -387,13 +396,13 @@ def test_smoothing_methods_parameters_validation_and_playback(monkeypatch, sourc
     assert not app.exception
     assert "Polynomial order" in app.error[0].value
     assert not app.metric
-    widget(app.selectbox, "Algorithm").select("Moving Average").run()
+    widget(app.selectbox, "Smoother").select("Moving Average").run()
     widget(app.number_input, "Window size (samples)").set_value(4).run()
     widget(app.button, "Run").click().run()
     assert not app.exception
     assert "positive odd integer" in app.error[0].value
-    widget(app.selectbox, "Function").select("Preprocessing").run()
-    assert widget(app.selectbox, "Algorithm").value == "Uniform-time resampling"
+    widget(app.selectbox, "Analysis").select("Resampling").run()
+    assert not any(w.label == "Smoother" for w in app.selectbox)
     widget(app.button, "Run").click().run()
     assert not app.exception
     assert not app.error
@@ -401,9 +410,9 @@ def test_smoothing_methods_parameters_validation_and_playback(monkeypatch, sourc
 
 def test_outlier_rules_cleaning_events_and_stale_results():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select("Position spike").run()
-    widget(app.selectbox, "Function").select("Outlier detection").run()
-    assert widget(app.number_input, "Speed threshold (m/s)").disabled
+    choose_source(app, "Position spike")
+    widget(app.selectbox, "Analysis").select("Outlier detection").run()
+    assert "Speed threshold (m/s)" not in {w.label for w in app.number_input}
     widget(app.button, "Run").click().run()
     assert not app.exception
     assert not app.error
@@ -432,3 +441,66 @@ def test_outlier_rules_cleaning_events_and_stale_results():
     assert not app.exception
     assert "Enable at least one" in app.error[0].value
     assert not app.metric
+
+
+def test_input_preview_and_workspaces_do_not_expose_redundant_choices():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    assert widget(app.radio, "Workspace").options == ["Trajectory", "Tracking", "Coverage"]
+    assert "Filtering" not in widget(app.selectbox, "Analysis").options
+    for source in ("Position spike", "Missed detections", "Three-target crossing", "Rectangle"):
+        choose_source(app, source)
+        assert all(len(w.options) > 1 and not w.disabled for w in app.selectbox)
+        assert all(not w.disabled for w in app.number_input)
+        if source == "Position spike":
+            assert widget(app.selectbox, "Analysis").value == "Outlier detection"
+        elif source == "Three-target crossing":
+            figure = json.loads(app.get("plotly_chart")[0].proto.spec)
+            assert len(figure["data"]) == 1
+            trace = figure["data"][0]
+            assert trace["mode"] == "markers" and len(trace["customdata"]) > 300
+            assert widget(app.selectbox, "Assignment").value == "Hungarian"
+        elif source == "Rectangle":
+            assert [w.label for w in app.selectbox] == ["Data source", "Coverage evaluation"]
+
+
+def test_csv_export_and_submillisecond_steps_preserve_input(monkeypatch):
+    import streamlit as st
+
+    from data.csv_import import load_csv_trajectory
+
+    content = b"track_id,timestamp,x,y\n007,8,0,0\n007,8.00015,1,2\n007,8.00032,3,4\n"
+    monkeypatch.setattr(st, "file_uploader", lambda *args, **kwargs: BytesIO(content))
+    files = {}
+    download = st.download_button
+
+    def register(label, data, **kwargs):
+        files[kwargs["file_name"]] = data
+        return download(label, data, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", register)
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "Trajectory CSV")
+    assert not any(w.label == "Selected track" for w in app.selectbox)
+    widget(app.button, "Run").click().run()
+    assert not app.exception
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    assert not app.exception
+    assert widget(app.slider, "Timeline (elapsed seconds)").value == pytest.approx(0.00015)
+    assert any("8.00015 s" in c.value for c in app.caption)
+    assert widget(app.metric, "Mean selected interval (s)").value == "0.00016"
+    assert any("0.00015 s" in c.value for c in app.caption)
+    assert load_csv_trajectory(files["trajectory.csv"]).equals(load_csv_trajectory(content))
+    widget(app.button, "Run").click().run()
+    assert not widget(app.toggle, "Playback").value
+    widget(app.selectbox, "Analysis").select("State estimation").run()
+    assert "Prediction horizon (seconds)" not in {w.label for w in app.number_input}
+    widget(app.selectbox, "Estimator").select("Compare all").run()
+    files.clear()
+    widget(app.button, "Run").click().run()
+    assert not app.exception and not app.error
+    assert set(files) == {"alpha-beta.csv", "kalman_cv.csv", "kalman_ca.csv"}
+    for item in files.values():
+        output = load_csv_trajectory(item)
+        assert output["timestamp"].tolist() == [8, 8.00015, 8.00032]
+        assert output["track_id"].tolist() == ["007"] * 3

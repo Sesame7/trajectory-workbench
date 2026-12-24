@@ -1,26 +1,24 @@
 """Inputs and full-run results for polygon coverage."""
 
 from hashlib import sha256
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-from shapely.geometry import Polygon
 
 from algorithms.coverage_evaluation import segment_pass_ids
 from core.result import AlgorithmResult
-from data.coverage import coverage_route_csv, load_polygon_wkt
+from data.coverage import coverage_route_csv
 from data.csv_import import load_coverage_csv
+from examples import example_csv
 from ui.results import format_metric, metric_grid
 
 
-def polygon_input() -> Polygon:
-    text = st.text_area(
+def polygon_input() -> str:
+    return st.text_area(
         "Polygon WKT (m)",
         "POLYGON ((0 0, 100 0, 100 60, 0 60, 0 0), (40 20, 60 20, 60 40, 40 40, 40 20))",
         help="One local XY polygon. Close each ring. Rings after the first are holes.",
     )
-    return load_polygon_wkt(text)
 
 
 def recording_input(dataset: str) -> tuple[pd.DataFrame | None, str | None]:
@@ -28,12 +26,14 @@ def recording_input(dataset: str) -> tuple[pd.DataFrame | None, str | None]:
     options = ["Plan only", "Recorded CSV"]
     if dataset == "Rectangle":
         options.insert(1, "Example recording")
-    mode = st.selectbox("Coverage evaluation", options)
+    if st.session_state.get("coverage_mode") not in options:
+        st.session_state["coverage_mode"] = options[0]
+    mode = st.selectbox("Coverage evaluation", options, key="coverage_mode")
     if mode == "Plan only":
         return None, None
     if mode == "Example recording":
-        content = (Path(__file__).resolve().parents[1] / "examples" / "coverage.csv").read_bytes()
-        st.caption("The example skips one lane and shifts another 2 m from the default plan.")
+        content = example_csv("coverage")
+        st.caption("The log skips a lane and shifts another by 2 m from the default plan.")
     else:
         upload = st.file_uploader(
             "Recorded route CSV",
@@ -62,46 +62,100 @@ def recording_input(dataset: str) -> tuple[pd.DataFrame | None, str | None]:
 
 
 def coverage_parameters() -> dict[str, float]:
-    spacing = st.number_input("Lane spacing (m)", 0.01, value=10.0, step=1.0)
+    spacing = st.number_input(
+        "Lane spacing (m)",
+        0.01,
+        value=10.0,
+        step=1.0,
+        help="Distance between lane centres. Narrower swaths can leave gaps.",
+    )
     width = st.number_input(
         "Swath width (m)",
         0.01,
         value=10.0,
         step=0.5,
-        help="Full working width, applied equally to the plan and recording.",
+        help="Full working width on survey segments. Transit adds no coverage.",
     )
-    st.caption("Spacing sets the route. Square-ended swaths cover survey passes only.")
+    speed = st.number_input(
+        "Travel speed (m/s)",
+        0.01,
+        value=5.0,
+        step=0.1,
+        help="Constant planned speed on both survey and transit segments.",
+    )
     angle = st.slider("Sweep angle (°)", 0, 179, 0, help="Counterclockwise from the X axis.")
-    speed = st.number_input("Travel speed (m/s)", 0.01, value=5.0, step=0.1)
-    st.caption("Constant plan speed. Boundary travel is allowed. No turn radius or clearance.")
-    return {"spacing": spacing, "swath_width": width, "angle_degrees": angle, "speed": speed}
+    params = {"spacing": spacing, "swath_width": width, "angle_degrees": angle, "speed": speed}
+    if st.checkbox(
+        "Compare sweep angles",
+        help="Try the chosen angle, every 15° and the two axes of the tightest bounding rectangle.",
+    ):
+        params["minimum_coverage"] = st.number_input(
+            "Minimum coverage (%)",
+            0.0,
+            100.0,
+            98.0,
+            0.5,
+            help="Pick the shortest qualifying route. If none qualifies, maximize coverage.",
+        )
+    st.caption("Point vehicle · Boundary travel allowed · No turn radius or clearance")
+    return params
+
+
+def _angle_summary(plan: AlgorithmResult) -> None:
+    search = plan.metadata["angle_search"]
+    angle = plan.metadata["angle_degrees"]
+    count = len(search["candidates"])
+    target = search["minimum_coverage"]
+    if not search["met_target"]:
+        st.warning(
+            f"No route reached {target:g}%. Best coverage was "
+            f"{plan.metrics['Swath coverage (%)']:.2f}% at {angle:g}°."
+        )
+        return
+    baseline = next(
+        (row for row in search["candidates"] if row["Angle (°)"] == search["requested_angle"]), None
+    )
+    summary = f"Selected {angle:g}° · Shortest route meeting {target:g}% · {count} angles tested"
+    if baseline and baseline["Angle (°)"] != angle:
+        change = float(plan.metrics["Path length (m)"]) - baseline["Path (m)"]
+        summary += f" · {change:+,.1f} m vs {baseline['Angle (°)']:g}°"
+    st.caption(summary)
 
 
 def coverage_map(
     plan: AlgorithmResult, recording: AlgorithmResult | None
 ) -> tuple[AlgorithmResult, bool]:
     """The difference layer follows the recorded clock, independent of plan timing."""
-    layer = "Plan"
+    if "angle_search" in plan.metadata:
+        _angle_summary(plan)
     if recording is not None:
         layer = st.radio(
             "Coverage map",
             ["Difference", "Recorded", "Plan"],
             horizontal=True,
-            help="Plan only shows planned work the recording missed. Recorded only shows "
-            "extra work inside the target. The two routes can have different timestamps.",
+            label_visibility="collapsed",
+            help="Plan only marks missed area. Recorded only marks extra area. "
+            "Difference and Recorded use the log's clock.",
         )
-    if recording is None or layer == "Plan":
-        st.caption("Full-run footprints and metrics · Playback follows planned waypoints.")
-        return plan, False
-    st.caption("Full-run footprints and metrics · Playback follows recorded samples.")
-    return recording, layer == "Difference"
+        if layer != "Plan":
+            return recording, layer == "Difference"
+    return plan, False
 
 
-def coverage_details(plan: AlgorithmResult, recording: AlgorithmResult | None) -> None:
-    assert plan.tracks is not None
-    metrics = {key: value for key, value in plan.metrics.items() if key != "Runtime (ms)"}
+def _coverage_metrics(plan: AlgorithmResult, recording: AlgorithmResult | None) -> None:
+    metrics = plan.metrics
     if recording is None:
-        metric_grid(metrics)
+        keys = (
+            "Swath coverage (%)",
+            "Uncovered area (m²)",
+            "Repeated coverage (%)",
+            "Covered area rate (m²/s)",
+            "Area (m²)",
+            "Survey passes",
+            "Path length (m)",
+            "Duration (s)",
+        )
+        metric_grid({key: metrics[key] for key in keys})
     else:
         actual = recording.metrics
         metric_grid(
@@ -110,26 +164,64 @@ def coverage_details(plan: AlgorithmResult, recording: AlgorithmResult | None) -
                 "Recorded coverage (%)": actual["Swath coverage (%)"],
                 "Plan only (m²)": actual["Plan only (m²)"],
                 "Recorded only (m²)": actual["Recorded only (m²)"],
+                "Planned rate (m²/s)": metrics["Covered area rate (m²/s)"],
+                "Recorded rate (m²/s)": actual["Covered area rate (m²/s)"],
                 "Recorded repeat (%)": actual["Repeated coverage (%)"],
                 "Outside target (m)": actual["Outside target (m)"],
             }
         )
+
+
+def _diagnostics(plan: AlgorithmResult, recording: AlgorithmResult | None) -> None:
+    search = plan.metadata.get("angle_search")
+    if search:
+        st.markdown("**Sweep angles**")
+        table = pd.DataFrame(search["candidates"])
+        table.insert(0, "Selected", table["Angle (°)"] == plan.metadata["angle_degrees"])
+        st.dataframe(
+            table,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                key: st.column_config.NumberColumn(format="%.2f")
+                for key in ("Angle (°)", "Coverage (%)", "Path (m)", "Transit (m)", "Duration (s)")
+            },
+        )
+        if search["skipped"]:
+            st.caption("Skipped angles")
+            st.dataframe(search["skipped"], hide_index=True, width="stretch")
+    st.markdown("**Full routes**")
+    rows = []
+    for key, value in plan.metrics.items():
+        if key == "Runtime (ms)":
+            continue
+        row = {"Metric": key, "Plan": format_metric(value)}
+        if recording:
+            row["Recorded"] = format_metric(recording.metrics[key])
+        rows.append(row)
+    st.dataframe(rows, hide_index=True, width="stretch")
     st.caption(
-        "Coverage uses the target area excluding holes. Repeated area counts locations swept "
-        "by two or more passes once. Survey distance ratio uses total route length."
+        "Survey distance ratio uses total path length. Repeat counts area swept by at least "
+        "two passes once. Rate divides unique covered area by total elapsed time."
     )
-    events, data, diagnostics = st.tabs(["Events", "Data", "Diagnostics"])
-    with events:
-        if recording is None:
-            st.caption("Choose a recording to check for travel outside the target.")
-        elif recording.events is None or recording.events.empty:
-            st.caption("No recorded travel outside the target.")
-        else:
-            st.caption(
-                "Recorded segments outside the target or crossing a hole, including transit. "
-                "Times bracket each full segment."
-            )
-            st.dataframe(recording.events, hide_index=True, width="stretch")
+    st.caption(f"Runtime {plan.metrics['Runtime (ms)']:.2f} ms")
+    with st.expander("Plan details"):
+        st.json({k: v for k, v in plan.metadata.items() if k != "angle_search"})
+
+
+def coverage_details(plan: AlgorithmResult, recording: AlgorithmResult | None) -> None:
+    assert plan.tracks is not None
+    _coverage_metrics(plan, recording)
+    *event_tab, data, diagnostics = st.tabs(
+        ["Events", "Data", "Diagnostics"] if recording else ["Data", "Diagnostics"]
+    )
+    if recording:
+        with event_tab[0]:
+            if recording.events is None or recording.events.empty:
+                st.caption("No recorded travel outside the target.")
+            else:
+                st.caption("Segments leaving the target or crossing a hole, including transit.")
+                st.dataframe(recording.events, hide_index=True, width="stretch")
     with data:
         st.download_button(
             "Download planned route CSV",
@@ -138,29 +230,12 @@ def coverage_details(plan: AlgorithmResult, recording: AlgorithmResult | None) -
             mime="text/csv",
             on_click="ignore",
         )
-        st.caption(
-            "Full plan · XY in m · Time in s · pass_id labels the incoming segment. "
-            "Blank marks the start or transit."
-        )
+        st.caption("Plan · XY (m) · Time (s) · pass_id labels incoming survey segments.")
         st.dataframe(plan.tracks, hide_index=True, width="stretch")
-        if recording is not None and recording.tracks is not None:
+        if recording and recording.tracks is not None:
             dated = pd.api.types.is_datetime64_any_dtype(recording.tracks["timestamp"])
-            st.caption(f"Recorded route · XY in m · Time in {'UTC' if dated else 's'}")
+            st.caption(f"Recording · XY (m) · Time ({'UTC' if dated else 's'})")
             st.dataframe(recording.tracks, hide_index=True, width="stretch")
         st.code(plan.geometry["area"].wkt, language=None)
     with diagnostics:
-        if recording is not None:
-            st.caption("Full routes · Coverage uses the same working width on both routes.")
-            table = pd.DataFrame(
-                [
-                    {
-                        "Metric": key,
-                        "Plan": format_metric(value),
-                        "Recorded": format_metric(recording.metrics[key]),
-                    }
-                    for key, value in metrics.items()
-                ]
-            )
-            st.dataframe(table, hide_index=True, width="stretch")
-        st.caption(f"Runtime {plan.metrics['Runtime (ms)']:.2f} ms")
-        st.json(plan.metadata)
+        _diagnostics(plan, recording)

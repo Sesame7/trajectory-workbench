@@ -11,8 +11,8 @@ from algorithms.tracking import track_measurements
 from core.tracking_view import tracker_view
 from data.multi_target import generate_multi_target
 from data.tracking_evaluation import evaluate_tracker
-from tests.helpers import APP, stream, widget
-from ui.tracking import COMPLETE_TRACKER_MODES
+from tests.helpers import APP, choose_source, stream, widget
+from ui.analysis import ASSIGNMENTS
 from visualization.tracking_plot import tracking_figure
 
 
@@ -144,7 +144,9 @@ def test_evaluation_ignores_future_labels_and_does_not_change_tracker(evaluation
     view = tracker_view(result, measurements, 1)
     baseline = evaluate_tracker(view, labels, truth)
     reduced = labels.loc[labels["measurement_id"].isin(["a0", "b0", "a1", "b1"])]
-    assert_frame_equal(evaluate_tracker(view, reduced, truth).events, baseline.events)
+    events = evaluate_tracker(view, reduced, truth).events
+    assert events is not None and baseline.events is not None
+    assert_frame_equal(events, baseline.events)
     no_truth = evaluate_tracker(view, labels, truth.iloc[:0])
     assert no_truth.metrics["Confirmed RMSE (m)"] == "N/A"
     before = result.tracks.copy(deep=True) if result.tracks is not None else None
@@ -187,7 +189,7 @@ def test_plot_uses_current_tracker_states_and_links_only(replay):
             assert "Deleted history" in traces and not shown
 
 
-@pytest.mark.parametrize("mode", COMPLETE_TRACKER_MODES)
+@pytest.mark.parametrize("mode", ASSIGNMENTS)
 def test_complete_ui_passes_only_anonymous_stream_and_reuses_recorded_playback(mode, monkeypatch):
     import algorithms.tracking as tracking
     import data.multi_target as simulation
@@ -205,16 +207,17 @@ def test_complete_ui_passes_only_anonymous_stream_and_reuses_recorded_playback(m
 
     monkeypatch.setattr(tracking, "track_measurements", record)
     app = AppTest.from_file(str(APP), default_timeout=30).run()
-    widget(app.selectbox, "Synthetic dataset").select("Three-target crossing").run()
-    assert widget(app.selectbox, "Algorithm").options == [
+    choose_source(app, "Three-target crossing")
+    assert widget(app.selectbox, "Analysis").options == [
+        "Complete tracker",
+        "Data association",
         "Euclidean gating",
-        *ASSOCIATION_METHODS,
-        *COMPLETE_TRACKER_MODES,
     ]
-    widget(app.selectbox, "Algorithm").select(mode).run()
+    assert widget(app.selectbox, "Assignment").options == list(ASSIGNMENTS)
+    widget(app.selectbox, "Assignment").select(mode).run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
-    assert calls == [{"method": COMPLETE_TRACKER_MODES[mode], "gate_radius": 8.0}]
+    assert calls == [{"method": ASSIGNMENTS[mode], "gate_radius": 8.0}]
     widget(app.toggle, "Playback").set_value(True).run()
     snapshots = {}
     for time in (0.0, 1.0, 30.0, 60.0, 0.0, 30.0):
@@ -244,8 +247,8 @@ def test_empty_stream_has_full_scan_timeline_and_zero_metrics(monkeypatch):
     empty = generate_multi_target(detection_probability=0, clutter_rate=0)
     monkeypatch.setattr(simulation, "generate_multi_target", lambda **kwargs: empty)
     app = AppTest.from_file(str(APP), default_timeout=30).run()
-    widget(app.selectbox, "Synthetic dataset").select("Three-target crossing").run()
-    widget(app.selectbox, "Algorithm").select("Complete tracker — Hungarian").run()
+    choose_source(app, "Three-target crossing")
+    widget(app.selectbox, "Assignment").select("Hungarian").run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
     widget(app.toggle, "Playback").set_value(True).run()

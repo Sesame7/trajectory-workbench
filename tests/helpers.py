@@ -3,6 +3,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from data.generators import AREA_DATASETS
+from data.multi_target import MULTI_TARGET_DATASET
+
 APP = Path(__file__).resolve().parents[1] / "app.py"
 NUMERIC = "timestamp,x,y\n10,0,0\n10,100,10\n10.5,1,0\n10.5,99,10\n12,2,0\n"
 DATED = (
@@ -14,6 +17,23 @@ DATED = (
 
 def widget(elements, label):
     return next(element for element in elements if element.label == label)
+
+
+def choose_source(app, name):
+    if name in (*AREA_DATASETS, "Polygon (WKT)"):
+        workspace = "Coverage"
+    elif name in (MULTI_TARGET_DATASET, "Measurement CSV"):
+        workspace = "Tracking"
+    else:
+        workspace = "Trajectory"
+    navigation = widget(app.radio, "Workspace")
+    if navigation.value != workspace:
+        navigation.set_value(workspace).run()
+    selector = widget(app.selectbox, "Data source")
+    assert name in selector.options
+    if selector.value != name:
+        selector.select(name).run()
+    assert not app.exception
 
 
 def track(x, *, y=None, timestamps=None):

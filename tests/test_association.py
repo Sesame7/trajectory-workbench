@@ -10,7 +10,7 @@ from algorithms.association import ASSOCIATION_METHODS, associate_scan, associat
 from algorithms.gating import euclidean_gate, predict_gate_timeline
 from data.multi_target import MULTI_TARGET_DATASET, demo_track_truth, generate_multi_target
 from data.tracking_evaluation import evaluate_associations
-from tests.helpers import APP, widget
+from tests.helpers import APP, choose_source, widget
 from visualization.gating_plot import gating_figure
 
 
@@ -245,8 +245,9 @@ def test_timeline_and_current_scan_plot_preserve_gating(demo, method):
 @pytest.mark.parametrize("method", ASSOCIATION_METHODS)
 def test_ui_association_and_playback(method):
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select(MULTI_TARGET_DATASET).run()
-    widget(app.selectbox, "Algorithm").select(method).run()
+    choose_source(app, MULTI_TARGET_DATASET)
+    widget(app.selectbox, "Analysis").select("Data association").run()
+    widget(app.selectbox, "Assignment").select(method.split()[0]).run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
     widget(app.toggle, "Playback").set_value(True).run()
@@ -255,7 +256,7 @@ def test_ui_association_and_playback(method):
         assert not app.exception and not app.error
         assert widget(app.metric, "Matched pairs").value == count
         assert widget(app.metric, "Clutter assignments")
-    widget(app.selectbox, "Algorithm").select("Euclidean gating").run()
+    widget(app.selectbox, "Analysis").select("Euclidean gating").run()
     assert not app.metric
     widget(app.button, "Run").click().run()
     assert widget(app.metric, "Predicted tracks").value == "3"

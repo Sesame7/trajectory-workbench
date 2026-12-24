@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 from algorithms.gating import euclidean_gate, predict_gate_timeline
 from core.playback import scan_timestamp
 from data.multi_target import MULTI_TARGET_DATASET, generate_multi_target
-from tests.helpers import APP, widget
+from tests.helpers import APP, choose_source, widget
 from visualization.gating_plot import gating_figure
 
 
@@ -244,8 +244,10 @@ def test_current_scan_plot_no_old_gates_or_measurements(demo):
 
 def test_ui_gating_playback_and_existing_prediction():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
-    widget(app.selectbox, "Synthetic dataset").select(MULTI_TARGET_DATASET).run()
-    assert widget(app.selectbox, "Function").value == "Multi-target tracking"
+    choose_source(app, MULTI_TARGET_DATASET)
+    assert widget(app.selectbox, "Analysis").value == "Complete tracker"
+    widget(app.selectbox, "Analysis").select("Euclidean gating").run()
+    assert not any(w.label == "Assignment" for w in app.selectbox)
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
     assert widget(app.metric, "Predicted tracks").value == "3"
@@ -257,9 +259,9 @@ def test_ui_gating_playback_and_existing_prediction():
     assert any("Scan timestamp: 30.50 s" in c.value for c in app.caption)
     widget(app.number_input, "Gate radius (m)").set_value(10.0).run()
     assert not app.metric
-    widget(app.selectbox, "Synthetic dataset").select("Noisy constant velocity").run()
-    widget(app.selectbox, "Function").select("State estimation").run()
-    widget(app.selectbox, "Algorithm").select("Kalman CV").run()
+    choose_source(app, "Noisy constant velocity")
+    widget(app.selectbox, "Analysis").select("State estimation").run()
+    widget(app.selectbox, "Estimator").select("Kalman CV").run()
     widget(app.checkbox, "Show prediction").set_value(True).run()
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
