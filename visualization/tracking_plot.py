@@ -8,7 +8,8 @@ from core.result import AlgorithmResult
 from core.tracking_view import TrackerView
 from data.csv_import import MeasurementCSV
 from data.multi_target import MultiTargetScenario
-from visualization.trajectory_plot import BLUE, DARK, GRAY, ORANGE, trajectory_figure
+from visualization import BLUE, DARK, GRAY, ORANGE
+from visualization.trajectory_plot import trajectory_figure
 
 
 def measurement_figure(measurements: pd.DataFrame) -> go.Figure:

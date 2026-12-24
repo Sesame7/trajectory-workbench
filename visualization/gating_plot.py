@@ -5,7 +5,8 @@ import plotly.graph_objects as go
 from core.playback import Timestamp
 from core.result import AlgorithmResult
 from data.multi_target import MultiTargetScenario
-from visualization.trajectory_plot import BLUE, DARK, GRAY, ORANGE, trajectory_figure
+from visualization import BLUE, DARK, GRAY, ORANGE
+from visualization.trajectory_plot import trajectory_figure
 
 
 def gating_figure(

@@ -210,7 +210,7 @@ def trajectory_view(data: Inputs, analysis: Analysis, run: Run | None) -> None:
         if data.scans is not None:
             _plot(measurement_figure(data.scans.measurements))
         else:
-            _plot(trajectory_figure(area=data.area))
+            _plot(trajectory_figure(area=data.area, centre_limits=data.centre_limits))
         return
     interval = min((b - a for a, b in pairwise(timeline.samples)), default=1.0)
     precision = max(2, min(9, 1 + ceil(-log10(interval))))

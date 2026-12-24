@@ -40,6 +40,7 @@ class Inputs:
     truth: pd.DataFrame | None = None
     scans: MultiTargetScenario | MeasurementCSV | None = None
     area: Polygon | None = None
+    centre_limits: Polygon | None = None
     recording: pd.DataFrame | None = None
     awaiting_file: str | None = None
     error: str | None = None

@@ -61,30 +61,62 @@ def recording_input(dataset: str) -> tuple[pd.DataFrame | None, str | None]:
     return route, f"{mode}/{sha256(content).hexdigest()}/{selected}"
 
 
-def coverage_parameters() -> dict[str, float]:
-    spacing = st.number_input(
-        "Lane spacing (m)",
+def coverage_parameters() -> dict[str, float | bool]:
+    footprint = st.radio(
+        "Working footprint",
+        ["Strip", "Disc"],
+        horizontal=True,
+        help="A strip has square ends. A moving disc sweeps round ends. "
+        "Both models count only survey passes inside the original target.",
+    )
+    params: dict[str, float | bool] = {}
+    if footprint == "Disc":
+        params["working_radius"] = st.number_input(
+            "Working radius (m)",
+            0.01,
+            value=5.0,
+            step=0.5,
+            help="Distance from the centre to the edge of the circular footprint.",
+        )
+        params["keep_disc_inside"] = st.checkbox(
+            "Keep disc inside",
+            value=True,
+            help="Keep the centre at least one radius from outer edges and holes, "
+            "including transit. Turn off to let the footprint extend past the boundary.",
+        )
+    else:
+        params["swath_width"] = st.number_input(
+            "Swath width (m)",
+            0.01,
+            value=10.0,
+            step=0.5,
+            help="Full working width. Changing it leaves the lane positions fixed.",
+        )
+    inset = params.get("keep_disc_inside")
+    params["spacing"] = st.number_input(
+        "Max lane spacing (m)" if inset else "Lane spacing (m)",
         0.01,
         value=10.0,
         step=1.0,
-        help="Distance between lane centres. Narrower swaths can leave gaps.",
+        key="coverage_spacing",
+        help="Lanes fit between the centre limits. Actual spacing may be smaller."
+        if inset
+        else "Distance between lane centres. Narrower footprints can leave gaps.",
     )
-    width = st.number_input(
-        "Swath width (m)",
-        0.01,
-        value=10.0,
-        step=0.5,
-        help="Full working width on survey segments. Transit adds no coverage.",
-    )
-    speed = st.number_input(
+    params["speed"] = st.number_input(
         "Travel speed (m/s)",
         0.01,
         value=5.0,
         step=0.1,
         help="Constant planned speed on both survey and transit segments.",
     )
-    angle = st.slider("Sweep angle (°)", 0, 179, 0, help="Counterclockwise from the X axis.")
-    params = {"spacing": spacing, "swath_width": width, "angle_degrees": angle, "speed": speed}
+    params["angle_degrees"] = st.slider(
+        "Sweep angle (°)", 0, 179, 0, help="Counterclockwise from the X axis."
+    )
+    params["return_to_start"] = st.checkbox(
+        "Return to start",
+        help="Add the shortest permitted return as transit, including its distance and time.",
+    )
     if st.checkbox(
         "Compare sweep angles",
         help="Try the chosen angle, every 15° and the two axes of the tightest bounding rectangle.",
@@ -97,7 +129,7 @@ def coverage_parameters() -> dict[str, float]:
             0.5,
             help="Pick the shortest qualifying route. If none qualifies, maximize coverage.",
         )
-    st.caption("Point vehicle · Boundary travel allowed · No turn radius or clearance")
+    st.caption("Instant turns · Transit adds no coverage")
     return params
 
 
@@ -129,6 +161,11 @@ def coverage_map(
     if "angle_search" in plan.metadata:
         _angle_summary(plan)
     if recording is not None:
+        if recording.metadata.get("clearance_met") is False:
+            st.caption(
+                f"Recorded clearance {recording.metrics['Minimum clearance (m)']:.2f} m "
+                f"falls below the planned {plan.metadata['clearance_m']:g} m minimum."
+            )
         layer = st.radio(
             "Coverage map",
             ["Difference", "Recorded", "Plan"],
@@ -204,6 +241,11 @@ def _diagnostics(plan: AlgorithmResult, recording: AlgorithmResult | None) -> No
         "Survey distance ratio uses total path length. Repeat counts area swept by at least "
         "two passes once. Rate divides unique covered area by total elapsed time."
     )
+    if plan.metadata["working_radius_m"] is not None:
+        st.caption(
+            "Minimum clearance measures centre distance to the nearest edge or hole, "
+            "including transit. Travel outside the target gives zero clearance."
+        )
     st.caption(f"Runtime {plan.metrics['Runtime (ms)']:.2f} ms")
     with st.expander("Plan details"):
         st.json({k: v for k, v in plan.metadata.items() if k != "angle_search"})

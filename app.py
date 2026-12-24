@@ -114,8 +114,16 @@ def _heading(
             parts.append("3 targets crossing at 30 s")
     elif data.area is not None:
         parts.append(f"{data.area.area:,.2f} m²")
-        if run and run.result and "angle_search" not in run.result.metadata:
-            parts.append(f"{run.result.metadata['angle_degrees']:g}°")
+        if "working_radius" in analysis.params:
+            parts.append(f"Disc radius {analysis.params['working_radius']:g} m")
+        if run and run.result:
+            plan = run.result
+            if "angle_search" not in plan.metadata:
+                parts.append(f"{plan.metadata['angle_degrees']:g}°")
+            if data.centre_limits is not None:
+                parts.append(f"Lane spacing {plan.metadata['spacing_m']:.2f} m")
+            if "return_path" in plan.geometry:
+                parts.append(f"Return {plan.geometry['return_path'].length:,.2f} m")
     st.caption(" · ".join(parts))
 
 

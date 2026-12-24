@@ -2,6 +2,7 @@
 
 import streamlit as st
 
+from algorithms.coverage import disc_centre_area
 from algorithms.simplification import BUCKET_STRATEGIES
 from data.multi_target import MultiTargetScenario
 from ui.analysis import ASSIGNMENTS, COMPARE, TRACKING_MODES, TRAJECTORY_METHODS, Analysis
@@ -206,6 +207,11 @@ def _trajectory(data: Inputs) -> Analysis:
 def parameters(data: Inputs, workspace: str) -> Analysis | None:
     if workspace == "Coverage":
         params = coverage_parameters()
+        if data.ready and data.area is not None and params.get("keep_disc_inside"):
+            try:
+                data.centre_limits = disc_centre_area(data.area, params["working_radius"])
+            except ValueError as exc:
+                data.error = str(exc)
         return Analysis("Coverage planning", "Parallel lanes", params) if data.ready else None
     if not data.ready:
         return None

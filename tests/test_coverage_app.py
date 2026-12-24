@@ -163,3 +163,69 @@ def test_angle_search_uses_selected_route_and_reports_unattainable_goal():
     widget(app.checkbox, "Compare sweep angles").uncheck().run()
     assert not app.warning and not app.metric
     assert "Minimum coverage (%)" not in {w.label for w in app.number_input}
+
+
+def test_disc_preview_return_and_playback_show_actual_working_radius():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "Rectangle")
+    widget(app.radio, "Working footprint").set_value("Disc").run()
+    assert widget(app.checkbox, "Keep disc inside").value
+    assert "Swath width (m)" not in {w.label for w in app.number_input}
+    assert widget(app.number_input, "Working radius (m)").value == 5
+    limits = next(t for t in plot(app)["data"] if t["name"] == "Centre limits")
+    assert set(limits["x"]) == {5, 115, None}
+    assert set(limits["y"]) == {5, 75, None}
+    widget(app.checkbox, "Return to start").check().run()
+    widget(app.button, "Run").click().run()
+    assert not app.exception and not app.error
+    assert widget(app.metric, "Swath coverage (%)").value == "98.21"
+    assert widget(app.metric, "Path length (m)").value == "1,020.00"
+    assert any("Return 70.00 m" in c.value for c in app.caption)
+    chart = plot(app)
+    traces = {t["name"]: t for t in chart["data"]}
+    assert {"Start / finish", "Pass direction", "Survey passes", "Return"} <= traces.keys()
+    assert traces["Return"]["y"] == [75, 5, None]
+    assert "Route endpoints" not in traces
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.slider, "Timeline (elapsed seconds)").set_value(2).run()
+    disc = next(s for s in plot(app)["layout"]["shapes"] if s["type"] == "circle")
+    assert disc["name"] == "Working disc" and disc["x0"] == 10 and disc["x1"] == 20
+    widget(app.slider, "Timeline (elapsed seconds)").set_value(200).run()
+    disc = next(s for s in plot(app)["layout"]["shapes"] if s["type"] == "circle")
+    assert disc["name"] == "Transit disc" and disc["line"]["dash"] == "dot"
+    assert (disc["x0"], disc["y0"]) == (0, 20)
+
+    widget(app.checkbox, "Keep disc inside").uncheck().run()
+    assert not app.metric and not app.toggle and not app.get("download_button")
+    assert "Centre limits" not in {t["name"] for t in plot(app)["data"]}
+    widget(app.button, "Run").click().run()
+    assert widget(app.metric, "Swath coverage (%)").value == "100.00"
+    assert widget(app.metric, "Path length (m)").value == "1,100.00"
+    widget(app.radio, "Working footprint").set_value("Strip").run()
+    assert not app.metric and "Working radius (m)" not in {w.label for w in app.number_input}
+    assert "Keep disc inside" not in {w.label for w in app.checkbox}
+    assert widget(app.checkbox, "Return to start").value
+
+
+def test_disc_radius_errors_recover_and_recompute_both_maps_with_the_same_model():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "Rectangle")
+    widget(app.selectbox, "Coverage evaluation").select("Example recording").run()
+    widget(app.radio, "Working footprint").set_value("Disc").run()
+    widget(app.number_input, "Working radius (m)").set_value(45.0).run()
+    assert widget(app.button, "Run").disabled and "No room" in app.error[0].value
+    widget(app.number_input, "Working radius (m)").set_value(6.0).run()
+    assert not widget(app.button, "Run").disabled
+    widget(app.button, "Run").click().run()
+    assert not app.exception and not app.error
+    assert widget(app.metric, "Planned coverage (%)").value == "98.63"
+    assert any("Lane spacing 9.71 m" in c.value for c in app.caption)
+    assert any(
+        "Recorded clearance 0.00 m" in c.value and "6 m minimum" in c.value for c in app.caption
+    )
+    for layer in ("Recorded", "Plan"):
+        widget(app.radio, "Coverage map").set_value(layer).run()
+        disc = next(s for s in plot(app)["layout"]["shapes"] if s["type"] == "circle")
+        assert disc["x1"] - disc["x0"] == 12
+    widget(app.checkbox, "Return to start").check().run()
+    assert not app.metric and not app.get("download_button")

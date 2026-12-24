@@ -32,23 +32,38 @@ events. **Diagnostics** adds input statistics, model details or route comparison
 
 ## Coverage
 
-Choose a built-in area or enter one closed **Polygon (WKT)** in Cartesian
-metres. Interior rings are holes. **Lane spacing** sets the route. **Swath
-width** sets the working width for both the plan and the recording.
+Choose a built-in area or enter a closed **Polygon (WKT)** in Cartesian metres.
+Interior rings are holes. Parallel passes alternate direction. The same
+**Working footprint** applies to the plan and recording.
+
+- **Strip** uses fixed lane spacing. The centre can reach the boundary.
+  Square ends extend half the **Swath width** beyond each pass.
+- **Disc** sweeps a circle of the **Working radius** along each pass.
+  **Keep disc inside** insets the entire planned route by at least one radius
+  from edges and holes. Preview shows the centre limits. Lanes fit within
+  these limits at or below **Max lane spacing**. The inset uses conservative
+  straight corners and must remain one connected polygon with positive area.
+  Turn this option off to allow overhang and use fixed spacing.
+- **Return to start** adds a route back around obstacles. Transit and return
+  count toward distance and time with the tool off. The disc outline turns
+  dotted during transit in **Playback**.
+
+Try **Rectangle → Disc** with a 5 m radius. The first pass runs from (5, 5)
+to (115, 5). Round ends leave small gaps, giving 98.21% coverage. Returning
+adds 70 m without changing coverage.
 
 - **Compare sweep angles** tests the chosen direction, a 15° grid and the axes
   of the minimum-area bounding rectangle. It selects the shortest route meeting
   the coverage target, or the highest coverage if none qualifies. Inspect the
   candidates in **Diagnostics**. Try **Concave area** at the defaults to save
   160 m with full coverage.
-- Survey passes have square ends extending half a width beyond each endpoint.
-  Only the footprint inside the target counts. Repeat coverage counts each
-  location swept by two or more passes once. Both percentages exclude holes.
+- Coverage uses the original target area excluding holes. Repeat coverage
+  counts each location swept by at least two passes once.
 - Area rate divides unique covered area by elapsed time, including stops and
   transit. Survey distance ratio divides survey length by total route length.
-- The plan uses constant speed and a point vehicle. Boundary travel is allowed.
-  Turn radius and clearance are outside the model. A direction can have up to
-  2,000 lanes.
+- The plan assumes constant speed and instant heading changes. Working radius
+  describes the tool. There is no minimum turn radius. Each direction supports
+  up to 2,000 lanes.
 
 ### Compare a recording
 
@@ -67,7 +82,9 @@ marks extra coverage. The recorded route sweeps 240 m² at least twice.
 **Plan** moves continuously between waypoints. **Difference** and **Recorded**
 follow the recorded samples. Footprints and metrics cover the full run.
 Straight segments connect logged positions across gaps. **Events** reports
-travel outside the target or across holes, including transit.
+centre travel outside the target or across holes, including transit.
+For a disc, **Diagnostics** also reports the shortest centre distance to any
+edge. The comparison flags recordings that fall below the planned clearance.
 
 ## Trajectory
 
