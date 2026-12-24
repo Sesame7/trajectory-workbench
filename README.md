@@ -6,7 +6,10 @@ own data. All workspaces share an equal-scale plot and timestamp playback.
 
 ## Run locally
 
-Use standard **CPython 3.14**. From this checkout on Windows PowerShell, run
+Use standard **CPython 3.14**. Download and extract **Source code (zip)** from
+the [latest release](https://github.com/Sesame7/trajectory-workbench/releases/latest)
+or clone the repository. Open the folder containing `app.py` and run these
+commands in Windows PowerShell.
 
 ```powershell
 py -3.14 -m venv .venv
@@ -24,7 +27,7 @@ Changing inputs returns to the preview. **Reset** restores the initial example.
 | --- | --- |
 | Trajectory | **Figure eight → Simplification** retains 60 of 401 original samples. Choose **Piecewise maneuver → Compare all** to compare estimators. |
 | Tracking | Run **Three-target crossing → Complete tracker**. Seek to 30 s to inspect a crossing. |
-| Coverage | Choose **Rectangle → Example recording**. Look for missed work in **Difference** and overlap in **Recorded**. |
+| Coverage | Plan around four obstacles with **Irregular site → Disc**, or choose **Rectangle → Example recording** to compare the plan with a log. |
 
 Turn on **Playback** to play, pause, seek or step between samples. **Data**
 contains tables and downloads. **Events** appears for analyses that report
@@ -72,13 +75,24 @@ distance and repeat coverage in **Metrics**.
 
 **Playback** follows the plan at constant speed. The footprint grows on
 survey passes. A dotted disc marks transit. Metrics and downloads always
-cover the complete run. The plan allows instant heading changes, with no
-minimum turn radius. Each direction supports up to 2,000 lanes.
+cover the complete run. Each direction supports up to 2,000 lanes.
 
 Coverage uses the original area excluding holes. Repeat coverage counts
 each location swept by at least two passes once. Area rate divides unique
 covered area by elapsed time. Survey distance ratio compares survey length
 with total route length.
+
+### Check a turn radius
+
+The planner uses straight legs and instant heading changes. After **Run**,
+enter a **Turn radius** in **Diagnostics** to test circular arcs tangent to
+the adjoining legs. The check flags reversals, legs too short for adjacent
+turns and arcs leaving the permitted centre area. It includes transit and
+return, treating the start and finish as stops.
+
+Try the default **Rectangle**. Two 5 m quarter-turns fit between lanes 10 m
+apart. A 6 m radius needs more space. Use the reported times to inspect
+conflicts in **Playback**. The check leaves the route, coverage and CSV unchanged.
 
 ### Compare a recording
 
