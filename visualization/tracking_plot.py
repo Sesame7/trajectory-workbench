@@ -11,6 +11,24 @@ from data.multi_target import MultiTargetScenario
 from visualization.trajectory_plot import BLUE, DARK, GRAY, ORANGE, trajectory_figure
 
 
+def measurement_figure(measurements: pd.DataFrame) -> go.Figure:
+    """Preview every input observation, without implying connections or identities."""
+    figure = trajectory_figure()
+    figure.add_trace(
+        go.Scatter(
+            x=measurements["x"],
+            y=measurements["y"],
+            mode="markers",
+            name="All measurements",
+            marker={"color": BLUE, "size": 6, "opacity": 0.7},
+            customdata=measurements[["measurement_id", "timestamp"]].astype(str).to_numpy(),
+            hovertemplate="%{customdata[0]} · %{customdata[1]}"
+            "<br>X: %{x:.2f} m<br>Y: %{y:.2f} m<extra></extra>",
+        )
+    )
+    return figure
+
+
 def tracking_figure(
     scenario: MultiTargetScenario | MeasurementCSV, result: AlgorithmResult, view: TrackerView
 ) -> go.Figure:

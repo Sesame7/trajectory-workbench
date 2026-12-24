@@ -69,6 +69,23 @@ def history_until(tracks: pd.DataFrame, timestamp: Timestamp) -> pd.DataFrame:
     return tracks.loc[tracks["timestamp"] <= timestamp].copy()
 
 
+def planned_history(waypoints: pd.DataFrame, seconds: float) -> pd.DataFrame:
+    """Follow a single constant-speed plan between its numeric waypoint times."""
+    times = waypoints["timestamp"].to_numpy(float)
+    stop = int(times.searchsorted(seconds, side="right"))
+    if not 0 < stop < len(times) or times[stop - 1] == seconds:
+        return waypoints.iloc[:stop].copy()
+    fraction = (seconds - times[stop - 1]) / (times[stop] - times[stop - 1])
+    # The incoming pass ID is the same for this partial segment and its endpoint.
+    history = waypoints.iloc[: stop + 1].copy()
+    row = history.index[-1]
+    history.at[row, "timestamp"] = seconds
+    for axis in ("x", "y"):
+        start, end = waypoints[axis].iloc[stop - 1 : stop + 1]
+        history.at[row, axis] = start + fraction * (end - start)
+    return history
+
+
 def scan_timestamp(scans: pd.DataFrame, current_time: Timestamp | None) -> Timestamp:
     """Hold the latest recorded scan at or before the selected time."""
     stamps = scans["timestamp"]

@@ -12,6 +12,7 @@ from core.playback import (
     current_positions,
     format_timestamp,
     history_until,
+    planned_history,
 )
 from data.generators import generate_area, generate_track
 from visualization.trajectory_plot import trajectory_figure
@@ -197,3 +198,19 @@ def test_coverage_playback_uses_route_timestamps_and_preserves_static_plan():
     covered = next(shape for shape in overlays if shape["name"] == "Covered area")
     assert covered["fillrule"] == "evenodd" and covered["path"].count("M ") == 2
     assert frame["layout"]["shapes"] == overlays
+
+
+def test_plan_moves_between_waypoints_and_recordings_remain_sampled():
+    result = plan_lawn_mower_coverage(generate_area(), speed=5)
+    assert result.tracks is not None
+    waypoints = result.tracks
+    original = waypoints.copy(deep=True)
+    for seconds, xy in ((1, (5, 5)), (24, (120, 5)), (25, (120, 10)), (27, (115, 15))):
+        history = planned_history(waypoints, seconds)
+        tip = history.iloc[-1]
+        assert (tip.x, tip.y) == xy
+        assert tip.timestamp == seconds and history.timestamp.is_unique
+        assert bool(tip.pass_id) == (seconds != 25)
+    assert_frame_equal(history_until(waypoints, 1), original.iloc[:1])
+    assert_frame_equal(planned_history(waypoints, 300), original)
+    assert_frame_equal(waypoints, original)

@@ -8,7 +8,13 @@ import plotly.graph_objects as go
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry, BaseMultipartGeometry
 
-from core.playback import Timestamp, current_positions, history_until
+from core.playback import (
+    Timestamp,
+    current_positions,
+    format_timestamp,
+    history_until,
+    planned_history,
+)
 from core.result import AlgorithmResult
 
 BLUE = "#2F6B9A"
@@ -20,8 +26,12 @@ ORANGE = "#B45309"
 def _track_trace(
     track: pd.DataFrame, name: str, *, color: str, dash: str = "solid", mode: str = "lines"
 ) -> go.Scatter:
-    custom = track[["track_id", "timestamp"]].astype(str).to_numpy()
-    time_unit = "" if pd.api.types.is_datetime64_any_dtype(track["timestamp"]) else " s"
+    stamps = track["timestamp"]
+    assert isinstance(stamps, pd.Series)
+    dated = pd.api.types.is_datetime64_any_dtype(stamps)
+    times = stamps.map(format_timestamp) if dated else stamps.astype(str)
+    custom = np.column_stack((track["track_id"].astype(str), times))
+    time_unit = "" if dated else " s"
     hover = (
         f"Track ID: %{{customdata[0]}}<br>Timestamp: %{{customdata[1]}}{time_unit}<br>"
         "X: %{x:.2f} m<br>Y: %{y:.2f} m"
@@ -137,6 +147,9 @@ def trajectory_figure(
     coasting = truth is not None or (result is not None and result.metadata.get("coasting", False))
     full_truth = truth
     full_track, full_result = track, result
+    planned = (
+        function == "Coverage planning" and result is not None and "speed_m_s" in result.metadata
+    )
     if current_time is not None:
         truth = history_until(truth, current_time) if truth is not None else None
         track = history_until(track, current_time) if track is not None else None
@@ -146,13 +159,14 @@ def trajectory_figure(
                 events = events.loc[events["end_timestamp"] <= current_time].copy()
             elif events is not None and (function == "Outlier detection" or coasting):
                 events = events.loc[events["timestamp"] <= current_time].copy()
-            result = replace(
-                result,
-                tracks=history_until(result.tracks, current_time)
-                if result.tracks is not None
-                else None,
-                events=events,
-            )
+            history = None
+            if result.tracks is not None:
+                history = (
+                    planned_history(result.tracks, current_time)
+                    if planned and not isinstance(current_time, pd.Timestamp)
+                    else history_until(result.tracks, current_time)
+                )
+            result = replace(result, tracks=history, events=events)
     figure = go.Figure()
     if area is not None:
         coverage = (
@@ -241,6 +255,7 @@ def trajectory_figure(
                 "Filtering": "Kalman estimate",
                 "State estimation": f"{result.metadata.get('estimator', 'State')} estimate",
                 "Preprocessing": "Resampled trajectory",
+                "Resampling": "Resampled trajectory",
                 "Smoothing": "Smoothed trajectory",
                 "Pattern detection": (
                     "Detection input (smoothed)"
@@ -255,7 +270,7 @@ def trajectory_figure(
                     color=BLUE,
                     dash="dot" if function == "Pattern detection" else "solid",
                     mode="lines+markers"
-                    if function in {"Simplification", "Preprocessing", "Smoothing"}
+                    if function in {"Simplification", "Preprocessing", "Resampling", "Smoothing"}
                     else "lines",
                 )
             )
@@ -314,8 +329,10 @@ def trajectory_figure(
         prediction = None
     figure.update_layout(
         template="plotly_white",
-        height=560,
-        margin={"l": 20, "r": 20, "t": 32, "b": 20},
+        plot_bgcolor="#FFFFFF",
+        paper_bgcolor="rgba(0,0,0,0)",
+        height=460,
+        margin={"l": 16, "r": 20, "t": 38, "b": 12},
         xaxis={"title": "X (m)", "constrain": "domain", "gridcolor": "#E6EAF0"},
         yaxis={
             "title": "Y (m)",
@@ -324,7 +341,7 @@ def trajectory_figure(
             "constrain": "domain",
             "gridcolor": "#E6EAF0",
         },
-        legend={"orientation": "h", "y": 1.02, "x": 0},
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0},
         hovermode="closest",
         dragmode="pan",
         font={"color": DARK, "size": 12},
@@ -336,7 +353,11 @@ def trajectory_figure(
         if history is not None:
             marker = _track_trace(
                 current_positions(history),
-                "Current estimated state" if coasting else "Current position (sample)",
+                "Current estimated state"
+                if coasting
+                else "Planned position"
+                if planned
+                else "Current position (sample)",
                 color=BLUE,
                 mode="markers",
             )
