@@ -1,28 +1,12 @@
 # Trajectory Workbench
 
-Trajectory Workbench is a local Streamlit app for exploring timestamped
-2D trajectories. Load your own CSV or try a built-in scenario, then inspect the
-results on an equal-scale XY plot with playback.
+A local Streamlit workbench for planning polygon surveys, analyzing XY
+trajectories and tracking moving targets. Try a built-in example or load your
+own data. All workspaces share an equal-scale plot and timestamp playback.
 
-| Workflow | What you can do |
-| --- | --- |
-| Trajectory processing | Inspect sampling and speed, resample in time, smooth, detect threshold outliers, and simplify with sample-based or time-balanced LTTB. |
-| State estimation | Compare Alpha-Beta, Kalman CV and Kalman CA. Forecast from the current estimate or explore coasting and reacquisition in the missed-detection demo. |
-| Multi-target tracking | Inspect Euclidean gates and one-to-one associations, or run the complete Kalman CV tracker with greedy or Hungarian assignment. |
-| Geometry | Detect a closed figure eight or plan a polygon survey and compare it with a recorded route. |
+## Run locally
 
-## Quick start
-
-Use standard CPython **3.14.x**. Run this checkout for the new coverage workflow.
-For the published [v0.4.0 release](https://github.com/Sesame7/trajectory-workbench/releases/tag/v0.4.0),
-clone the tagged version separately.
-
-```sh
-git clone --branch v0.4.0 https://github.com/Sesame7/trajectory-workbench.git
-cd trajectory-workbench
-```
-
-On Windows PowerShell, run these commands from the project directory.
+Use standard **CPython 3.14**. From this checkout on Windows PowerShell, run
 
 ```powershell
 py -3.14 -m venv .venv
@@ -30,124 +14,122 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-On macOS or Linux, use `python3.14 -m venv .venv` and `.venv/bin/python` for
-the remaining commands. Open the app at [localhost:8501](http://localhost:8501).
+On macOS or Linux use `python3.14 -m venv .venv` and `.venv/bin/python` for
+the remaining commands. Open [localhost:8501](http://localhost:8501).
 
-1. Choose a data source and dataset or upload a CSV.
-2. Select a function and algorithm, adjust parameters, then press **Run**.
-3. Use **Playback** to seek or step. Inspect **Metrics**, **Events**, **Data** and
-   **Diagnostics** beneath the plot.
+Choose a workspace and data source, adjust settings, then press **Run**.
+Changing inputs returns to the preview. **Reset** restores the initial example.
 
-For a first run, choose **Figure eight → Simplification**. Try **Piecewise
-maneuver → State estimation** to compare filters or **Three-target crossing →
-Complete tracker — Hungarian** to inspect tracking through a crossing.
-
-## CSV inputs
-
-Use a UTF-8 CSV with a header and finite numeric `x` and `y` in metres. Use
-numeric seconds or ISO 8601 datetimes consistently. Dates normalize to UTC,
-and timestamps without an offset are interpreted as UTC.
-
-**CSV** accepts `track_id,timestamp,x,y`. Timestamps must increase strictly
-within each track in file order. Select a track in the sidebar. Try the
-[single-track datetime example](examples/trajectory.csv) with resampling.
-
-**Multi-target CSV** accepts observations with `timestamp,x,y` and an optional
-`measurement_id`. Equal timestamps form one scan, and scan groups must be in
-increasing order. Supplied observation IDs must be non-empty and unique in the
-file. The app generates IDs such as `m000001` when the column is omitted. Extra
-columns stay in source metadata. Try the [two-target example](examples/measurements.csv)
-to see a track coast and reacquire.
-
-## Tracking results
-
-**Complete tracker — Greedy** and **Complete tracker — Hungarian** predict with
-Kalman CV, gate by XY distance, and match observations one-to-one. Unmatched
-observations start tentative tracks, which confirm after three consecutive
-hits and are deleted on the first miss. Confirmed tracks coast through misses
-and are deleted after five consecutive misses. Synthetic truth identities and
-clutter labels are used only for evaluation.
-
-Scan metrics and tables follow playback. **Diagnostics** summarizes the full
-run, including scan intervals, association distances, lifecycle counts, and
-per-track durations.
-
-Open **Data → Export full-run results** after a complete tracker run.
-
-| CSV | Contents |
+| Workspace | Try first |
 | --- | --- |
-| `track_states.csv` | Position, velocity and update status for each recorded track state, including deleted tracks. |
-| `lifecycle_events.csv` | Creation, confirmation, coasting, reacquisition and deletion events. |
-| `associations.csv` | Accepted observation assignments and distances in metres. |
+| Trajectory | **Figure eight → Simplification** retains 60 of 401 original samples. Choose **Piecewise maneuver → Compare all** to compare estimators. |
+| Tracking | Run **Three-target crossing → Complete tracker**. Seek to 30 s to inspect a crossing. |
+| Coverage | Choose **Rectangle → Example recording**. Look for missed work in **Difference** and overlap in **Recorded**. |
 
-Downloads cover the full run at every playback position. Files are UTF-8, with
-numeric seconds or UTC ISO 8601 timestamps. Prediction-only rows have blank
-measurement IDs.
+Turn on **Playback** to play, pause, seek or step between samples. **Data**
+contains tables and downloads. **Events** appears for analyses that report
+events. **Diagnostics** adds input statistics, model details or route comparisons.
 
-## Polygon coverage
+## Coverage
 
-Try **Synthetic → Rectangle → Example recording** and press **Run**. The
-[example](examples/coverage.csv) skips one lane and shifts another by 2 m.
-With the default settings the plan covers 100% and the recording covers 85%.
-The **Difference** map shows 1,440 m² under **Plan only**. Switch to **Recorded**
-to see the 240 m² swept twice.
+Choose a built-in area or enter one closed **Polygon (WKT)** in Cartesian
+metres. Interior rings are holes. **Lane spacing** sets the route. **Swath
+width** sets the working width for both the plan and the recording.
 
-For your own site, choose **Polygon (WKT)**. Enter one closed XY polygon in
-metres, with optional interior rings for holes. **Lane spacing** sets the
-distance between passes. **Swath width** sets the working width on both routes.
-Square ends extend half a width beyond each pass. Coverage excludes transit
-and is clipped to the target. Both coverage percentages use the target area
-without holes. Repeated coverage counts each location swept by at least two
-passes once. Survey distance ratio is survey length divided by total length.
+- **Compare sweep angles** tests the chosen direction, a 15° grid and the axes
+  of the minimum-area bounding rectangle. It selects the shortest route meeting
+  the coverage target, or the highest coverage if none qualifies. Inspect the
+  candidates in **Diagnostics**. Try **Concave area** at the defaults to save
+  160 m with full coverage.
+- Survey passes have square ends extending half a width beyond each endpoint.
+  Only the footprint inside the target counts. Repeat coverage counts each
+  location swept by two or more passes once. Both percentages exclude holes.
+- Area rate divides unique covered area by elapsed time, including stops and
+  transit. Survey distance ratio divides survey length by total route length.
+- The plan uses constant speed and a point vehicle. Boundary travel is allowed.
+  Turn radius and clearance are outside the model. A direction can have up to
+  2,000 lanes.
+
+### Compare a recording
 
 Use **Data → Download planned route CSV** as a template for **Recorded CSV**.
-Supply at least two samples in the same XY frame using the trajectory CSV
-format above. Choose one track if the file contains several.
+Supply at least two samples per selected route in the same coordinate frame.
+The optional `pass_id` labels the segment **ending** at each sample. Leave
+the first row and transit segments blank. Consecutive segments with the same
+nonblank ID form one pass. Without this column all travel counts as one pass
+and repeat coverage is unknown.
 
-- `pass_id` labels the segment **ending** at each row. Leave the first row
-  and transit segments blank. Consecutive segments with the same nonblank ID
-  form one survey pass.
-- Without `pass_id`, all movement counts as one continuous survey, including
-  turns. Repeat coverage is unavailable.
+The [example recording](examples/coverage.csv) skips a lane and shifts another
+by 2 m. With the default rectangle, the plan covers 100% and the log covers
+85%. **Plan only** marks the 1,440 m² missed by the log. **Recorded only**
+marks extra coverage. The recorded route sweeps 240 m² at least twice.
 
-Playback follows recorded samples on **Difference** and **Recorded**, or
-planned waypoints on **Plan**. Footprints and metrics describe the full run.
-**Events** lists segments outside the boundary or crossing holes, including
-transit. **Diagnostics** compares distances, durations and areas side by side.
+**Plan** moves continuously between waypoints. **Difference** and **Recorded**
+follow the recorded samples. Footprints and metrics cover the full run.
+Straight segments connect logged positions across gaps. **Events** reports
+travel outside the target or across holes, including transit.
 
-## Limitations
+## Trajectory
 
-- Coordinates use a local Cartesian frame. Convert geographic input to metres before import.
-- Measurement CSVs represent observed scans. Timestamp gaps affect prediction
-  time, while lifecycle misses count only on recorded scans. Truth scores are
-  available for synthetic data.
-- The complete tracker uses constant velocity and a fixed gate radius. Crossings,
-  clutter and maneuvers can cause ambiguous or incorrect assignments.
-- Resampling interpolates XY in time. Centered smoothing operates by sample
-  index. Outlier cleanup removes flagged rows.
-- Figure-eight detection is a single-cycle heuristic. Coverage planning uses a
-  point vehicle with boundary travel, zero clearance and no minimum turn radius.
-  Recorded positions are joined by straight segments, even across time gaps.
+- Resample by linear interpolation, smooth with a centered window, or simplify
+  with LTTB using sample-count or time-based buckets. Smoothing works by sample
+  index. Outlier rules flag later samples and optional cleanup drops those rows.
+  Pattern detection looks for a single closed figure eight.
+- **State estimation** offers Alpha-Beta, Kalman CV and Kalman CA. **Compare
+  all** uses the same input for all three. Synthetic examples report errors
+  against ground truth. For CSV input, correction is the distance from a
+  measurement to its estimate.
+- **Show prediction** forecasts from the playback cursor. **Missed detections**
+  demonstrates coasting and reacquisition over a configurable gap.
+- Trajectory downloads contain the full output XY series for reimport.
+  Comparisons provide one file per estimator.
+
+## Tracking
+
+**Complete tracker** predicts with Kalman CV, gates by distance and matches
+observations one-to-one with Hungarian or greedy assignment. Unmatched
+observations start tentative tracks. Three consecutive hits confirm a track.
+A tentative track is deleted on its first miss. Confirmed tracks coast and are
+deleted after five consecutive misses.
+
+Scan metrics follow playback. **Diagnostics** summarizes the full run.
+**Data** exports `track_states.csv`, `lifecycle_events.csv` and
+`associations.csv` for all scans, including deleted tracks. Prediction-only
+states have blank measurement IDs.
+
+The synthetic example also offers **Euclidean gating** and **Data association**
+with fixed initial states. Truth and clutter labels are for evaluation only.
+
+## CSV format
+
+Use UTF-8 with a header, finite XY coordinates in metres and either numeric
+seconds or ISO 8601 datetimes. Datetimes normalize to UTC. An omitted time
+zone means UTC. Convert geographic coordinates to a local Cartesian frame first.
+
+| Input | Columns and ordering |
+| --- | --- |
+| [Trajectory CSV](examples/trajectory.csv) | `track_id,timestamp,x,y` in strictly increasing time order within each track. IDs are text. |
+| [Recorded CSV](examples/coverage.csv) | Same as trajectory, plus optional `pass_id`. Select one route for comparison. |
+| [Measurement CSV](examples/measurements.csv) | `timestamp,x,y` and optional unique `measurement_id`. Equal timestamps form one scan. Scan groups must be in increasing order. |
+
+Measurement IDs are generated when omitted. CSV files describe observed scans.
+Gaps affect prediction time. Only observed scans count toward lifecycle misses.
 
 ## Development
 
-`algorithms/` holds numerical methods, `core/` holds shared trajectory and replay
-logic, and `data/` handles generation, CSVs and evaluation. The Streamlit entry
-point is `app.py`, with rendering in `ui/` and `visualization/`. Tests live in
-`tests/`.
+With the virtual environment active, run
 
-Install `.[dev]` for pytest and Ruff, and install Pyright separately. Run these
-commands from the project root using the environment's Python.
-
-```text
+```sh
 python -m pip install -e ".[dev]"
-python -m pip install pyright
 python -m pytest
 python -m ruff check .
 python -m ruff format --check .
-python -m pyright --pythonpath "$(python -c 'import sys; print(sys.executable)')" app.py algorithms core data ui visualization tests
+python -m pyright
 ```
 
-## License
+`app.py` coordinates the workspaces. `ui/` and `visualization/` handle
+interaction and plots. `algorithms/`, `core/` and `data/` contain the
+numerical methods, shared contracts and data handling. See [DESIGN.md](DESIGN.md)
+for interface conventions.
 
-Trajectory Workbench is available under the [MIT License](LICENSE).
+[MIT License](LICENSE)
