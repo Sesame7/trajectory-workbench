@@ -18,6 +18,23 @@ from tests.helpers import track
 HOLED = "POLYGON ((0 0, 10 0, 10 10, 0 10, 0 0), (4 3, 6 3, 6 7, 4 7, 4 3))"
 
 
+def test_abutting_decimal_swaths_hide_only_roundoff_cracks():
+    area = generate_area()
+    plan = plan_lawn_mower_coverage(area, spacing=0.08)
+    assert plan.metrics["Swath coverage (%)"] == 100
+    assert plan.geometry["uncovered"].is_empty
+    assert plan.geometry["repeated"].is_empty
+
+    # The same lanes with a one-micrometre gap must retain every strip.
+    gap = 1e-6
+    sweeps = plan.geometry["sweeps"]
+    assert isinstance(sweeps, MultiLineString)
+    narrower = evaluate_coverage(area, sweeps.geoms, swath_width=0.08 - gap)
+    assert narrower.metrics["Uncovered area (m²)"] == pytest.approx(1_000 * 120 * gap)
+    assert not narrower.geometry["uncovered"].is_empty
+    assert narrower.geometry["repeated"].is_empty
+
+
 @pytest.mark.parametrize(
     "text",
     [

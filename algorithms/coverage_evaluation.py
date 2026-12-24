@@ -39,9 +39,11 @@ def navigable_area(area: Polygon) -> Polygon:
 
 def _area_only(geometry: BaseGeometry, target: Polygon) -> BaseGeometry:
     """Drop boundary contacts and roundoff slivers from polygon overlays."""
-    # A large projected-coordinate offset also limits the precision of boundary XY.
+    # Hundreds of abutting swaths can accumulate many sub-ulp cracks. Bound their
+    # total area using the affected perimeter as well as the site's perimeter.
+    resolution = math.ulp(max(map(abs, target.bounds)))
     tolerance = max(
-        64 * math.ulp(target.area), 4 * math.ulp(max(map(abs, target.bounds))) * target.length
+        64 * math.ulp(target.area), 4 * resolution * max(target.length, geometry.length)
     )
     if geometry.area <= min(tolerance, 1e-9 * target.area):
         return Polygon()
