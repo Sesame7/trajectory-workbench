@@ -62,12 +62,23 @@ same **Working footprint**.
   count toward distance and time with the tool off.
 - **Reduce transit** compares row order with visiting the nearest reachable
   pass end. For up to 256 passes, a local search also reverses blocks and
-  moves individual passes. The first pass stays fixed. The comparison counts
+  moves individual passes. The start stays fixed. The comparison counts
   any return trip and preserves all survey passes.
 - **Compare sweep angles** tests the chosen direction, a 15° grid and the axes
   of the minimum-area bounding rectangle. It selects the shortest route meeting
   the coverage target, or the highest coverage if none qualifies. Inspect the
   candidates in **Diagnostics**.
+- **Try local sweeps** appears under angle comparison for concave sites and
+  sites with holes. It tries different directions in parts of the site that
+  need fewer passes. Up to eight layouts compete with the best single angle
+  from the same start. Purple passes mark the changed areas. Transit can cross
+  the dotted splits. Clearance and edge passes follow physical boundaries.
+  A shorter plan can cover less area while still meeting the target.
+
+Try **L-shaped site → Return to start → Compare sweep angles → Try local
+sweeps** with **Reduce transit** on. One direction takes 14 passes and
+1,220 m. Turning the sweep through 90° in one arm takes 8 passes and
+1,064.3 m with full coverage. Compare distance and overlap in **Diagnostics**.
 
 Try **Irregular site → Disc** with a 5 m radius, 10 m max spacing, 0° sweep
 and **Return to start**. **Reduce transit** cuts 864.6 m while keeping 88.47%
@@ -177,6 +188,7 @@ python -m pyright
 `app.py` coordinates the workspaces. `ui/` and `visualization/` handle
 interaction and plots. `algorithms/`, `core/` and `data/` contain the
 numerical methods, shared contracts and data handling. See [DESIGN.md](DESIGN.md)
-for interface conventions.
+for interface conventions and the [coverage benchmark](benchmarks/README.md)
+to compare planners on the same sites.
 
 [MIT License](LICENSE)

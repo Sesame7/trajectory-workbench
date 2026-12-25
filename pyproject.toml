@@ -51,7 +51,7 @@ addopts = "-ra"
 testpaths = ["tests"]
 
 [tool.pyright]
-include = ["app.py", "algorithms", "core", "data", "examples", "tests", "ui", "visualization"]
+include = ["app.py", "algorithms", "benchmarks", "core", "data", "examples", "tests", "ui", "visualization"]
 pythonVersion = "3.14"
 
 [tool.ruff]
