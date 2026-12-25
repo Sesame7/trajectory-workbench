@@ -1,0 +1,2 @@
+# Match Ruff's line ending in checkouts and source archives on Windows.
+*.py text eol=lf
