@@ -21,7 +21,7 @@ def _obstacle_site(folder: Path, count: int) -> Polygon:
     return Polygon(ring(outer), [ring(hole) for hole in holes])
 
 
-def _sites(ac300: Path | None):
+def _examples():
     from data.generators import generate_area
 
     for name in ("Rectangle", "Area with obstacle", "Concave area", "Irregular site"):
@@ -35,10 +35,18 @@ def _sites(ac300: Path | None):
         "Comb",
         unary_union([box(0, 0, 240, 40), *(box(x, 40, x + 20, 160) for x in (0, 70, 140, 220))]),
     )
-    if ac300:
-        for count in range(1, 16):
-            name = f"AC{count}_0000"
-            yield name, _obstacle_site(ac300 / name, count)
+
+
+def _sites(ac300: Path | None, holdout: Path | None = None):
+    if holdout is None:
+        yield from _examples()
+    root = holdout or ac300
+    if root is None:
+        return
+    for count in range(1, 16):
+        for instance in (7, 17) if holdout else (0,):
+            name = f"AC{count}_{instance:04d}"
+            yield name, _obstacle_site(root / name, count)
 
 
 def _measure(site, area, footprint, mode, target):
@@ -70,6 +78,7 @@ def _measure(site, area, footprint, mode, target):
         "footprint": footprint,
         "mode": mode,
         "target_pct": target if mode != "fixed" else "",
+        "target_met": meta.get("angle_search", {}).get("met_target", ""),
         "base_deg": meta["angle_degrees"],
         "local_deg": " ".join(f"{region['angle_degrees']:.6g}" for region in regions),
         "start_x": path.coords[0][0],
@@ -93,7 +102,9 @@ def main():
     parser.add_argument("mode", choices=["fixed", "single", "local"])
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--target", type=float, default=98)
-    parser.add_argument("--ac300", type=Path, help="Local AC300 dataset directory")
+    sample = parser.add_mutually_exclusive_group()
+    sample.add_argument("--ac300", type=Path, help="Add 15 development cases from AC300")
+    sample.add_argument("--holdout", type=Path, help="Run only the 30 held-out cases from AC300")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not (args.source / "algorithms" / "coverage.py").is_file():
@@ -101,7 +112,7 @@ def main():
     sys.path.insert(0, str(args.source.resolve()))
 
     rows = []
-    for name, area in _sites(args.ac300):
+    for name, area in _sites(args.ac300, args.holdout):
         tools = ["strip"]
         if name in ("L-shaped site", "Irregular site"):
             tools.extend(["disc", "edges"])
