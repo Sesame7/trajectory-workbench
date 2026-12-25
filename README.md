@@ -27,7 +27,7 @@ Changing inputs returns to the preview. **Reset** restores the initial example.
 | --- | --- |
 | Trajectory | **Figure eight → Simplification** retains 60 of 401 original samples. Choose **Piecewise maneuver → Compare all** to compare estimators. |
 | Tracking | Run **Three-target crossing → Complete tracker**. Seek to 30 s to inspect a crossing. |
-| Coverage | Plan around four obstacles with **Irregular site → Disc**, or choose **Rectangle → Example recording** to compare the plan with a log. |
+| Coverage | Try **L-shaped site → Return to start** to compare two routes, or **Rectangle → Example recording** to compare a plan with a log. |
 
 Turn on **Playback** to play, pause, seek or step between samples. **Data**
 contains tables and downloads. **Events** appears for analyses that report
@@ -35,12 +35,15 @@ events. **Diagnostics** adds input statistics, model details or route comparison
 
 ## Coverage
 
-Start with **Irregular site** to plan around four obstacles. **Edit area**
-opens a copy. Drag a vertex or obstacle, click an edge to add a vertex, or
-draw a new boundary or obstacle. **Apply area** checks the rings and switches
-to **Polygon (WKT)**. Copy the WKT to reuse the site in another session.
-Coordinates are Cartesian metres. The outer ring and each hole must be closed
-in WKT.
+Choose **L-shaped site**, check **Return to start** and press **Run**. Switch
+between **Local sweeps** and **Single angle** above the map. Both plans cover
+the whole site from the same start. Turning the sweep 90° in one arm reduces
+the route from 14 passes and 1,220 m to 8 passes and 1,064.3 m.
+
+To draw a site, use **Edit area**. Drag a vertex or obstacle, click an edge
+to add a vertex, or draw a new boundary or obstacle. **Apply area** checks
+the rings and switches to **Polygon (WKT)**. Copy the WKT to reuse the site
+in another session. Use Cartesian metres and close every ring in WKT.
 
 ### Plan a route
 
@@ -64,26 +67,29 @@ same **Working footprint**.
   pass end. For up to 256 passes, a local search also reverses blocks and
   moves individual passes. The start stays fixed. The comparison counts
   any return trip and preserves all survey passes.
-- **Compare sweep angles** tests the chosen direction, a 15° grid and the axes
-  of the minimum-area bounding rectangle. It selects the shortest route meeting
-  the coverage target, or the highest coverage if none qualifies. Inspect the
-  candidates in **Diagnostics**.
-- **Try local sweeps** appears under angle comparison for concave sites and
-  sites with holes. It tries different directions in parts of the site that
-  need fewer passes. Up to eight layouts compete with the best single angle
-  from the same start. Purple passes mark the changed areas. Transit can cross
-  the dotted splits. Clearance and edge passes follow physical boundaries.
-  A shorter plan can cover less area while still meeting the target.
 
-Try **L-shaped site → Return to start → Compare sweep angles → Try local
-sweeps** with **Reduce transit** on. One direction takes 14 passes and
-1,220 m. Turning the sweep through 90° in one arm takes 8 passes and
-1,064.3 m with full coverage. Compare distance and overlap in **Diagnostics**.
-
-Try **Irregular site → Disc** with a 5 m radius, 10 m max spacing, 0° sweep
-and **Return to start**. **Reduce transit** cuts 864.6 m while keeping 88.47%
+Try **Irregular site → Disc** with a 5 m radius, 10 m max spacing, **Fixed**
+at 0° and **Return to start**. **Reduce transit** cuts 864.6 m while keeping 88.47%
 coverage. Turn on **Add edge passes** to reach 99.92%. Check the extra
 distance and repeat coverage in **Metrics**.
+
+### Choose a sweep strategy
+
+| Strategy | Directions tested |
+| --- | --- |
+| Fixed | Use the chosen angle, measured counterclockwise from the X axis. |
+| Best angle | Compare the included angle, a 15° grid and the axes of the minimum-area bounding rectangle. |
+| Local | On concave sites and sites with holes, also try up to eight layouts with different directions in parts of the site. Each starts at the best single-angle plan's start. |
+
+Both searches prefer the shortest route meeting **Minimum coverage**. If none
+qualifies, they favor the highest coverage. A shorter route can leave more
+gaps and still meet the target. Inspect coverage and overlap in **Diagnostics**.
+
+Local sweeps are available on grids of up to 256 passes. Purple passes show
+where the direction changes. Transit can cross the dotted splits. Clearance
+and edge passes follow physical boundaries. When a local layout wins, switch
+plans to update the map, playback, metrics and planned CSV without rerunning.
+Otherwise the single-angle route stays selected.
 
 **Playback** follows the plan at constant speed. The footprint grows on
 survey passes. A dotted disc marks transit. Metrics and downloads always
@@ -100,7 +106,8 @@ The planner uses straight legs and instant heading changes. After **Run**,
 enter a **Turn radius** in **Diagnostics** to test circular arcs tangent to
 the adjoining legs. The check flags reversals, legs too short for adjacent
 turns and arcs leaving the permitted centre area. It includes transit and
-return, treating the start and finish as stops.
+return, treating the start and finish as stops. When both plans are available,
+compare their conflict counts and inspect the displayed plan's turns.
 
 Try the default **Rectangle**. Two 5 m quarter-turns fit between lanes 10 m
 apart. A 6 m radius needs more space. Use the reported times to inspect
@@ -122,6 +129,7 @@ marks extra coverage. The recorded route sweeps 240 m² at least twice.
 
 **Difference** and **Recorded** follow recorded samples while showing
 full-run footprints. **Plan** uses the planned clock and cumulative footprint.
+Switching between plans preserves the recorded time and resets plan playback.
 Straight segments connect logged positions across gaps. **Events** reports
 centre travel outside the target or across holes, including transit.
 For a disc, **Diagnostics** also reports the shortest centre distance to any
