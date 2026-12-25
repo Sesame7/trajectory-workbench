@@ -67,7 +67,10 @@ def test_irregular_site_controls_and_contour_playback():
     widget(app.checkbox, "Return to start").check().run()
     widget(app.button, "Run").click().run()
     assert not app.error and not app.exception
-    assert any("Saved 855.6 m" in c.value for c in app.caption)
+    assert any("Saved 864.6 m" in c.value for c in app.caption)
+    assert any(
+        "Nearest pass 497.8 m" in c.value and "Local search 488.9 m" in c.value for c in app.caption
+    )
     assert widget(app.metric, "Swath coverage (%)").value == "88.47"
     widget(app.checkbox, "Add edge passes").check().run()
     assert not app.metric and not app.toggle and not app.get("download_button")

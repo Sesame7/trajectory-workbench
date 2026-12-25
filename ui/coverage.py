@@ -138,8 +138,9 @@ def coverage_parameters(*, can_detour: bool, irregular: bool) -> dict[str, float
             "Reduce transit",
             value=irregular,
             key="reduce_transit",
-            help="Compare row order with the nearest reachable pass end. Keep the shorter "
-            "route, counting any return. Both cover the same survey segments.",
+            help="Compare row order and the nearest reachable end. For up to 256 passes, "
+            "also move and reverse passes to shorten travel. Keeps the first pass fixed "
+            "and counts any return.",
         )
     if st.checkbox(
         "Compare sweep angles",
@@ -187,7 +188,7 @@ def coverage_map(
     if comparison := plan.metadata.get("transit_comparison"):
         before = comparison["row_order_m"]
         after = float(plan.metrics["Transit length (m)"])
-        if comparison["selected"] == "Nearest pass":
+        if comparison["selected"] != "Row order":
             st.caption(
                 f"Transit {before:,.1f} → {after:,.1f} m · "
                 f"Saved {before - after:,.1f} m vs row order · Same survey passes"
@@ -283,6 +284,15 @@ def _turn_check(plan: AlgorithmResult) -> None:
 
 def _diagnostics(plan: AlgorithmResult, recording: AlgorithmResult | None) -> None:
     _turn_check(plan)
+    if comparison := plan.metadata.get("transit_comparison"):
+        st.markdown("**Transit distance**")
+        lengths = [
+            f"Row order {comparison['row_order_m']:,.1f} m",
+            f"Nearest pass {comparison['nearest_pass_m']:,.1f} m",
+        ]
+        if "local_search_m" in comparison:
+            lengths.append(f"Local search {comparison['local_search_m']:,.1f} m")
+        st.caption(" · ".join(lengths))
     search = plan.metadata.get("angle_search")
     if search:
         st.markdown("**Sweep angles**")

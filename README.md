@@ -61,15 +61,16 @@ same **Working footprint**.
 - **Return to start** adds a route back around obstacles. Transit and return
   count toward distance and time with the tool off.
 - **Reduce transit** compares row order with visiting the nearest reachable
-  pass end after the first pass. It keeps the shorter route including any return.
-  It can reverse passes and change their order. This is a local heuristic.
+  pass end. For up to 256 passes, a local search also reverses blocks and
+  moves individual passes. The first pass stays fixed. The comparison counts
+  any return trip and preserves all survey passes.
 - **Compare sweep angles** tests the chosen direction, a 15° grid and the axes
   of the minimum-area bounding rectangle. It selects the shortest route meeting
   the coverage target, or the highest coverage if none qualifies. Inspect the
   candidates in **Diagnostics**.
 
 Try **Irregular site → Disc** with a 5 m radius, 10 m max spacing, 0° sweep
-and **Return to start**. **Reduce transit** cuts 855.6 m while keeping 88.47%
+and **Return to start**. **Reduce transit** cuts 864.6 m while keeping 88.47%
 coverage. Turn on **Add edge passes** to reach 99.92%. Check the extra
 distance and repeat coverage in **Metrics**.
 

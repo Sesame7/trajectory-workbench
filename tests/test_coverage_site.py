@@ -40,8 +40,9 @@ def test_reordering_preserves_every_pass_and_does_not_increase_total_travel(
         assert delta.area < 1e-7
     comparison = shorter.metadata["transit_comparison"]
     assert comparison["row_order_m"] == pytest.approx(baseline.metrics["Transit length (m)"])
-    assert shorter.metrics["Transit length (m)"] == pytest.approx(
-        min(comparison["row_order_m"], comparison["nearest_pass_m"])
+    assert shorter.metrics["Transit length (m)"] == pytest.approx(comparison["local_search_m"])
+    assert comparison["local_search_m"] < min(
+        comparison["row_order_m"], comparison["nearest_pass_m"]
     )
     path = shorter.geometry["path"]
     assert site.buffer(1e-8).covers(path)
@@ -63,8 +64,9 @@ def test_four_obstacles_detour_savings_are_real_and_deterministic():
     comparison = plan.metadata["transit_comparison"]
     assert plan.metrics["Survey passes"] == 31
     assert plan.metrics["Swath coverage (%)"] == pytest.approx(88.4749, abs=0.001)
-    assert comparison["selected"] == "Nearest pass"
+    assert comparison["selected"] == "Local search"
     assert comparison["row_order_m"] - comparison["nearest_pass_m"] > 850
+    assert comparison["nearest_pass_m"] - comparison["local_search_m"] > 8
     repeat = plan_lawn_mower_coverage(
         site, working_radius=5, return_to_start=True, reduce_transit=True
     )
@@ -81,7 +83,7 @@ def test_nearest_uses_reachable_distance_instead_of_crossing_a_wall():
     assert site.covers(LineString(route.points))
 
 
-def test_longer_greedy_route_keeps_original_order_including_the_return():
+def test_longer_greedy_route_refines_row_order_including_the_return():
     site = generate_area("Area with obstacle")
     baseline = plan_lawn_mower_coverage(site, spacing=14, angle_degrees=20, return_to_start=True)
     best = plan_lawn_mower_coverage(
@@ -89,8 +91,10 @@ def test_longer_greedy_route_keeps_original_order_including_the_return():
     )
     comparison = best.metadata["transit_comparison"]
     assert comparison["nearest_pass_m"] > comparison["row_order_m"]
-    assert comparison["selected"] == "Row order"
-    assert_frame_equal(best.tracks, baseline.tracks, check_exact=True)
+    assert comparison["selected"] == "Local search"
+    assert best.geometry["path"].length < baseline.geometry["path"].length
+    assert best.geometry["path"].is_closed
+    assert _paths(best.geometry["sweeps"]) == _paths(baseline.geometry["sweeps"])
 
 
 def test_edge_passes_omit_coincident_lanes_and_leave_only_round_corner_gaps():
