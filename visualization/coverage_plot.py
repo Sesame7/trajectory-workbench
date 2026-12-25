@@ -10,6 +10,7 @@ from core.result import AlgorithmResult
 from visualization import BLUE, DARK, GRAY, ORANGE
 
 TEAL = "#087766"
+INDIGO = "#5540A5"
 
 
 def _geometry_trace(geometry: BaseGeometry, name: str, *, color: str, dash: str) -> go.Scatter:
@@ -110,6 +111,10 @@ def add_area(
         figure.add_trace(
             _geometry_trace(centre_limits.boundary, "Centre limits", color=TEAL, dash="dash")
         )
+    if coverage is not None and "sweep_seams" in coverage:
+        figure.add_trace(
+            _geometry_trace(coverage["sweep_seams"], "Sweep split", color=INDIGO, dash="dot")
+        )
     if difference and coverage is not None:
         figure.add_trace(
             _geometry_trace(coverage["planned_sweeps"], "Planned passes", color=DARK, dash="dot")
@@ -124,10 +129,12 @@ def add_survey_history(figure: go.Figure, plan: AlgorithmResult, history: pd.Dat
     labels = history["pass_id"].iloc[1:]
     working = labels.to_numpy() != ""
     edges = labels.isin([str(n) for n in plan.metadata.get("edge_pass_numbers", [])]).to_numpy()
+    local = labels.isin([str(n) for n in plan.metadata.get("local_pass_numbers", [])]).to_numpy()
     for mask, name, color, dash in (
         (~working, "Transit", GRAY, "dash"),
         (edges, "Edge passes", TEAL, "solid"),
-        (working & ~edges, "Survey passes", BLUE, "solid"),
+        (local, "Local passes", INDIGO, "solid"),
+        (working & ~edges & ~local, "Survey passes", BLUE, "solid"),
     ):
         if not mask.any():
             continue
@@ -147,7 +154,7 @@ def add_survey_history(figure: go.Figure, plan: AlgorithmResult, history: pd.Dat
         )
 
 
-def _pass_directions(figure: go.Figure, sweeps: MultiLineString) -> None:
+def _pass_directions(figure: go.Figure, sweeps: MultiLineString, color: str, group: str) -> None:
     """Keep very dense routes legible by omitting arrows below display scale."""
     if not 0 < len(sweeps.geoms) <= 40:
         return
@@ -163,10 +170,10 @@ def _pass_directions(figure: go.Figure, sweeps: MultiLineString) -> None:
             y=middle[:, 1],
             name="Pass direction",
             mode="markers",
-            marker={"symbol": "triangle-up", "angle": angles, "size": 9, "color": BLUE},
+            marker={"symbol": "triangle-up", "angle": angles, "size": 9, "color": color},
             hoverinfo="skip",
             showlegend=False,
-            legendgroup="passes",
+            legendgroup=group,
         )
     )
 
@@ -181,17 +188,26 @@ def add_route(figure: go.Figure, result: AlgorithmResult) -> None:
         transits = transits.geoms[:-1]
     if not transits.is_empty:
         figure.add_trace(_geometry_trace(transits, "Transit", color=GRAY, dash="dash"))
-    if (edges := result.metadata.get("edge_pass_numbers")) and isinstance(sweeps, MultiLineString):
-        lines = list(sweeps.geoms)
-        contours = MultiLineString([lines[n - 1] for n in edges])
-        sweeps = MultiLineString([line for n, line in enumerate(lines, 1) if n not in edges])
-        figure.add_trace(_geometry_trace(contours, "Edge passes", color=TEAL, dash="solid"))
-    if not sweeps.is_empty:
-        name = "Recorded passes" if recorded else "Survey passes"
-        trace = _geometry_trace(sweeps, name, color=BLUE, dash="solid")
-        figure.add_trace(trace.update(legendgroup="passes"))
-        if not recorded and isinstance(sweeps, MultiLineString):
-            _pass_directions(figure, sweeps)
+    if recorded and not sweeps.is_empty:
+        figure.add_trace(_geometry_trace(sweeps, "Recorded passes", color=BLUE, dash="solid"))
+    elif isinstance(sweeps, MultiLineString):
+        edges = set(result.metadata.get("edge_pass_numbers", []))
+        local = set(result.metadata.get("local_pass_numbers", []))
+        base = set(range(1, len(sweeps.geoms) + 1)) - edges - local
+        for numbers, name, color, arrows in (
+            (edges, "Edge passes", TEAL, False),
+            (local, "Local passes", INDIGO, True),
+            (base, "Survey passes", BLUE, True),
+        ):
+            if not numbers:
+                continue
+            group = sweeps
+            if len(numbers) != len(sweeps.geoms):
+                group = MultiLineString([sweeps.geoms[n - 1] for n in sorted(numbers)])
+            trace = _geometry_trace(group, name, color=color, dash="solid")
+            figure.add_trace(trace.update(legendgroup=name))
+            if arrows:
+                _pass_directions(figure, group, color, name)
     if home is not None:
         figure.add_trace(_geometry_trace(home, "Return", color=DARK, dash="dashdot"))
     outside = result.geometry.get("outside")
@@ -227,7 +243,12 @@ def add_working_disc(figure: go.Figure, result: AlgorithmResult, *, playback: bo
         return
     point = route.iloc[-1 if playback else 0]
     x, y = point["x"], point["y"]
-    active = not playback or len(route) == 1 or point.get("pass_id", "1") != ""
+    at_start = not playback or len(route) == 1
+    active = (
+        not result.metadata.get("starts_in_transit", False)
+        if at_start
+        else point.get("pass_id", "1") != ""
+    )
     figure.add_shape(
         type="circle",
         name="Working disc" if active else "Transit disc",

@@ -44,15 +44,19 @@ def test_best_move_matches_enumerating_all_reversals_and_relocations(closed):
         assert cost(result) == pytest.approx(min(map(cost, alternatives)))
 
 
-def test_concave_closed_route_can_leave_the_bottom_row_group_and_return():
+@pytest.mark.parametrize(
+    ("closed", "length", "greedy"), [(False, 990, 200.207973), (True, 1060, 320.985445)]
+)
+def test_concave_route_can_leave_the_bottom_row_group_and_return(closed, length, greedy):
     p = plan_lawn_mower_coverage(
-        generate_area("Concave area"), reduce_transit=True, return_to_start=True
+        generate_area("Concave area"), reduce_transit=True, return_to_start=closed
     )
-    assert p.metrics["Path length (m)"] == pytest.approx(1060)
+    assert p.metrics["Path length (m)"] == pytest.approx(length)
     assert p.metrics["Swath coverage (%)"] == 100
     assert p.metrics["Survey passes"] == 12
-    assert p.metadata["transit_comparison"]["nearest_pass_m"] == pytest.approx(320.985445)
-    assert (check_turn_radius(p, 3)["Issue"] == "").all()
+    assert p.metadata["transit_comparison"]["nearest_pass_m"] == pytest.approx(greedy)
+    if closed:
+        assert (check_turn_radius(p, 3)["Issue"] == "").all()
 
 
 @pytest.mark.parametrize("closed", [False, True])
@@ -78,3 +82,18 @@ def test_large_orders_keep_existing_routing_without_quadratic_search(monkeypatch
     assert comparison["selected"] == "Nearest pass"
     assert route.transit_m == 299
     assert sorted(route.order) == list(range(300))
+
+
+def test_rotated_departure_does_not_create_a_sub_ulp_return_time():
+    passes = [((0.0, 0.0), (100.0, 0.0)), ((100.0, 5.0), (0.0, 5.0))]
+    route, _ = route_passes(
+        box(0, 0, 100, 10),
+        passes,
+        reduce_transit=False,
+        return_to_start=True,
+        departure=(0.0, float(np.nextafter(5.0, 6.0))),
+    )
+    assert route.points[0] == route.points[-1]
+    assert route.points[0] == pytest.approx((0.0, 5.0))
+    assert route.pass_ids == ["", "", "1", "", "2"]
+    assert route.last_pass_end == len(route.points) - 1

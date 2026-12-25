@@ -38,6 +38,7 @@ class PlanPlayback:
         self.starts = np.flatnonzero(changes & (ids[1:] != ""))
         self.ends = route.loc[np.r_[changes, True] & (ids != ""), "timestamp"].to_numpy(float)
         self.edge_ids = {str(n) for n in plan.metadata.get("edge_pass_numbers", [])}
+        self.local_ids = {str(n) for n in plan.metadata.get("local_pass_numbers", [])}
         self.final = plan.geometry["swath"]
         self.width = plan.metadata["swath_width_m"]
         self.radius = plan.metadata["working_radius_m"]
@@ -50,12 +51,15 @@ class PlanPlayback:
         count = int(self.ends.searchsorted(seconds, side="right"))
         total = len(self.ends)
         label = history["pass_id"].iloc[-1]
+        phase_label = self.route["pass_id"].iloc[1] if seconds == 0 else label
         if seconds >= self.route["timestamp"].iloc[-1]:
             phase = "Complete"
-        elif seconds == 0 or label:
-            phase = f"Pass {label or 1} of {total}"
-            if label in self.edge_ids:
+        elif phase_label:
+            phase = f"Pass {phase_label} of {total}"
+            if phase_label in self.edge_ids:
                 phase += " · Edge"
+            elif phase_label in self.local_ids:
+                phase += " · Local"
         else:
             phase = "Return" if count == total else "Transit"
         if count == total:

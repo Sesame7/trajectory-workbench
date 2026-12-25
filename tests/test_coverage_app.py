@@ -55,6 +55,40 @@ def test_turn_diagnostics_reuse_the_plan_without_moving_the_playback_cursor(down
     assert "Turn radius (m)" not in {w.label for w in app.number_input}
 
 
+def test_local_sweep_choice_map_playback_and_invalidation(downloads):
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "L-shaped site")
+    assert widget(app.checkbox, "Reduce transit").value
+    assert "Try local sweeps" not in {c.label for c in app.checkbox}
+    widget(app.checkbox, "Return to start").check()
+    widget(app.checkbox, "Compare sweep angles").check().run()
+    assert not widget(app.checkbox, "Try local sweeps").value
+    widget(app.checkbox, "Try local sweeps").check().run()
+    widget(app.button, "Run").click().run()
+    assert not app.error and not app.exception
+    assert widget(app.metric, "Path length (m)").value == "1,064.33"
+    assert any("14 → 8 passes" in c.value and "1,220.0 → 1,064.3 m" in c.value for c in app.caption)
+    assert not any("Saved" in c.value for c in app.caption)
+    layouts = next(df.value for df in app.dataframe if "Regions" in df.value)
+    assert layouts.loc[layouts["Selected"], "Local"].tolist() == ["90°"]
+    angles = next(df.value for df in app.dataframe if "Best single" in df.value)
+    assert angles.loc[angles["Best single"], "Angle (°)"].tolist() == [0]
+    names = {t["name"] for t in plot(app)["data"]}
+    assert {"Sweep split", "Survey passes", "Local passes", "Return"} <= names
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.slider, "Timeline (elapsed seconds)").set_value(130).run()
+    assert any("Pass 5 of 8 · Local" in c.value for c in app.caption)
+    assert {"Local passes", "Sweep split"} <= {t["name"] for t in plot(app)["data"]}
+    assert downloads and len(set(downloads)) == 1
+    widget(app.checkbox, "Try local sweeps").uncheck().run()
+    assert not app.metric and not app.toggle and not app.get("download_button")
+    widget(app.button, "Run").click().run()
+    assert widget(app.metric, "Path length (m)").value == "1,220.00"
+    assert "Sweep split" not in {t["name"] for t in plot(app)["data"]}
+    choose_source(app, "Rectangle")
+    assert "Try local sweeps" not in {c.label for c in app.checkbox}
+
+
 def test_irregular_site_controls_and_contour_playback():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     choose_source(app, "Irregular site")

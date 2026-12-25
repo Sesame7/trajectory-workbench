@@ -209,7 +209,7 @@ def parameters(data: Inputs, workspace: str) -> Analysis | None:
         area = data.area
         params = coverage_parameters(
             can_detour=area is not None and not area.equals(area.convex_hull),
-            irregular=data.source == "Irregular site",
+            reduce_by_default=data.source in ("Irregular site", "L-shaped site"),
         )
         if not data.ready:
             return None

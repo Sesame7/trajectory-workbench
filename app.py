@@ -130,7 +130,8 @@ def _heading(
             if "angle_search" not in plan.metadata:
                 parts.append(f"Sweep {plan.metadata['angle_degrees']:g}°")
             if data.centre_limits is not None:
-                parts.append(f"Lane spacing {plan.metadata['spacing_m']:.2f} m")
+                label = "Base spacing" if "regions" in plan.metadata else "Lane spacing"
+                parts.append(f"{label} {plan.metadata['spacing_m']:.2f} m")
             if edges := plan.metadata.get("edge_pass_numbers"):
                 parts.append(f"{len(edges)} edge pass{'es' if len(edges) > 1 else ''}")
             if "return_path" in plan.geometry:

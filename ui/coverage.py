@@ -69,7 +69,7 @@ def recording_input(dataset: str) -> tuple[pd.DataFrame | None, str | None]:
     return route, f"{mode}/{sha256(content).hexdigest()}/{selected}"
 
 
-def coverage_parameters(*, can_detour: bool, irregular: bool) -> dict[str, float | bool]:
+def coverage_parameters(*, can_detour: bool, reduce_by_default: bool) -> dict[str, float | bool]:
     footprint = st.radio(
         "Working footprint",
         ["Strip", "Disc"],
@@ -136,16 +136,23 @@ def coverage_parameters(*, can_detour: bool, irregular: bool) -> dict[str, float
     if can_detour or params.get("edge_passes"):
         params["reduce_transit"] = st.checkbox(
             "Reduce transit",
-            value=irregular,
+            value=reduce_by_default,
             key="reduce_transit",
             help="Compare row order and the nearest reachable end. For up to 256 passes, "
-            "also move and reverse passes to shorten travel. Keeps the first pass fixed "
+            "also move and reverse passes to shorten travel. Keeps the start fixed "
             "and counts any return.",
         )
     if st.checkbox(
         "Compare sweep angles",
         help="Try the chosen angle, every 15° and the two axes of the tightest bounding rectangle.",
     ):
+        if can_detour:
+            params["local_sweeps"] = st.checkbox(
+                "Try local sweeps",
+                help="Try different directions in parts of the site that need fewer passes. "
+                "Compare complete routes from the same start as the best single angle. "
+                "Tests up to eight layouts on grids of up to 256 passes.",
+            )
         params["minimum_coverage"] = st.number_input(
             "Minimum coverage (%)",
             0.0,
@@ -163,6 +170,23 @@ def _angle_summary(plan: AlgorithmResult) -> None:
     angle = plan.metadata["angle_degrees"]
     count = len(search["candidates"])
     target = search["minimum_coverage"]
+    local = plan.metadata.get("local_search")
+    if local and local["selected"]:
+        before = local["candidates"][0]
+        after = local["candidates"][local["selected"]]
+        coverage = f"{after['Coverage (%)']:.2f}%"
+        previous = f"{before['Coverage (%)']:.2f}%"
+        if previous != coverage:
+            coverage = f"{previous} → {coverage}"
+        st.caption(
+            f"Local sweeps · {angle:g}° + {after['Local']} · "
+            f"{before['Passes']} → {after['Passes']} passes · "
+            f"Path {before['Path (m)']:,.1f} → {after['Path (m)']:,.1f} m · "
+            f"Coverage {coverage}"
+        )
+        if not search["met_target"]:
+            st.warning(f"No route reached {target:g}%. Showing the highest coverage.")
+        return
     if not search["met_target"]:
         st.warning(
             f"No route reached {target:g}%. Best coverage was "
@@ -176,6 +200,8 @@ def _angle_summary(plan: AlgorithmResult) -> None:
     if baseline and baseline["Angle (°)"] != angle:
         change = float(plan.metrics["Path length (m)"]) - baseline["Path (m)"]
         summary += f" · {change:+,.1f} m vs {baseline['Angle (°)']:g}°"
+    if local:
+        summary += " · Kept single direction"
     st.caption(summary)
 
 
@@ -185,7 +211,7 @@ def coverage_map(
     """The difference layer follows the recorded clock, independent of plan timing."""
     if "angle_search" in plan.metadata:
         _angle_summary(plan)
-    if comparison := plan.metadata.get("transit_comparison"):
+    if "regions" not in plan.metadata and (comparison := plan.metadata.get("transit_comparison")):
         before = comparison["row_order_m"]
         after = float(plan.metrics["Transit length (m)"])
         if comparison["selected"] != "Row order":
@@ -286,18 +312,43 @@ def _diagnostics(plan: AlgorithmResult, recording: AlgorithmResult | None) -> No
     _turn_check(plan)
     if comparison := plan.metadata.get("transit_comparison"):
         st.markdown("**Transit distance**")
+        order = "Initial order" if "regions" in plan.metadata else "Row order"
         lengths = [
-            f"Row order {comparison['row_order_m']:,.1f} m",
+            f"{order} {comparison['row_order_m']:,.1f} m",
             f"Nearest pass {comparison['nearest_pass_m']:,.1f} m",
         ]
         if "local_search_m" in comparison:
             lengths.append(f"Local search {comparison['local_search_m']:,.1f} m")
         st.caption(" · ".join(lengths))
+    local = plan.metadata.get("local_search")
+    if local:
+        st.markdown("**Local sweeps**")
+        if len(local["candidates"]) > 1:
+            table = pd.DataFrame(local["candidates"])
+            table.insert(0, "Selected", table.index == local["selected"])
+            st.dataframe(
+                table,
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    key: st.column_config.NumberColumn(format="%.2f")
+                    for key in ("Base (°)", "Coverage (%)", "Repeat (%)", "Path (m)", "Transit (m)")
+                },
+            )
+            st.caption(
+                "All layouts start at the same point. Routes can cross the dotted sweep splits."
+            )
+        else:
+            st.caption("No local layout qualified for comparison. Kept the single direction.")
+        if local["skipped"]:
+            st.caption("Skipped · " + " · ".join(local["skipped"]))
     search = plan.metadata.get("angle_search")
     if search:
         st.markdown("**Sweep angles**")
         table = pd.DataFrame(search["candidates"])
-        table.insert(0, "Selected", table["Angle (°)"] == plan.metadata["angle_degrees"])
+        table.insert(
+            0, "Best single" if local else "Selected", table["Angle (°)"] == search["global_angle"]
+        )
         st.dataframe(
             table,
             hide_index=True,
@@ -331,7 +382,9 @@ def _diagnostics(plan: AlgorithmResult, recording: AlgorithmResult | None) -> No
         )
     st.caption(f"Runtime {plan.metrics['Runtime (ms)']:.2f} ms")
     with st.expander("Plan details"):
-        st.json({k: v for k, v in plan.metadata.items() if k != "angle_search"})
+        st.json(
+            {k: v for k, v in plan.metadata.items() if k not in ("angle_search", "local_search")}
+        )
 
 
 def coverage_details(plan: AlgorithmResult, recording: AlgorithmResult | None) -> None:

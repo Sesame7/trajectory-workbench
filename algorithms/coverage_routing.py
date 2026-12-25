@@ -17,14 +17,16 @@ type XY = tuple[float, float]
 type Pass = tuple[XY, ...]
 
 # Limit quadratic search storage and work independently of the lane count.
-_SEARCH_LIMIT = 256
+SEARCH_LIMIT = 256
 _MOVES_PER_START = 64
+_GROUP_LIMIT = 16
 
 
 class _TransitRouter:
     """Shortest in-polygon turns, reusing vertex visibility within one plan."""
 
     def __init__(self, area: Polygon):
+        self.tolerance = coordinate_tolerance(area)
         self.navigable = navigable_area(area)
         shapely.prepare(self.navigable)
         self.vertices = [
@@ -48,12 +50,14 @@ class _TransitRouter:
         if (start, end) in self.paths:
             return self.paths[start, end]
         path = self._shortest(start, end)
-        if len(self.paths) < 4 * _SEARCH_LIMIT:
+        if len(self.paths) < 4 * SEARCH_LIMIT:
             self.paths[start, end] = path
         return path
 
     def _shortest(self, start: XY, end: XY) -> list[XY]:
-        if start == end:
+        # Two layouts or a contour can refer to the same endpoint after
+        # independent rotations. Such a link need not advance the clock.
+        if math.dist(start, end) <= self.tolerance:
             return [start]
         if self.navigable.covers(LineString([start, end])):
             return [start, end]
@@ -143,16 +147,22 @@ def _nearest(router: _TransitRouter, start: XY, endpoints: np.ndarray) -> tuple[
 
 
 def _assemble(
-    router: _TransitRouter, passes: Sequence[Pass], entries: Sequence[int] | None, closed: bool
+    router: _TransitRouter,
+    passes: Sequence[Pass],
+    entries: Sequence[int] | None,
+    closed: bool,
+    departure: XY | None,
 ) -> _Route:
     """Entry 2*i starts pass i forwards, 2*i+1 backwards. None chooses the nearest end."""
-    route = _Route([passes[0][0]], [""], [])
-    route.survey(0, passes[0])
+    route = _Route([departure or passes[0][0]], [""], [])
+    if departure is None:
+        route.survey(0, passes[0])
     endpoints = None
     if entries is None:
         endpoints = np.array([(p[0], p[-1]) for p in passes], dtype=float).reshape(-1, 2)
-        endpoints[:2] = math.inf
-    for i in range(1, len(passes)):
+        if departure is None:
+            endpoints[:2] = math.inf
+    for i in range(len(route.entries), len(passes)):
         if entries is None:
             assert endpoints is not None
             link, entry = _nearest(router, route.points[-1], endpoints)
@@ -165,6 +175,7 @@ def _assemble(
         route.survey(entry, path[::-1] if entry % 2 else path)
     if closed:
         route.travel(router.connect(route.points[-1], route.points[0]))
+        route.points[-1] = route.points[0]
     return route
 
 
@@ -205,10 +216,21 @@ def _best_move(order: np.ndarray, distances: np.ndarray, closed: bool) -> np.nda
 
 
 def _refine(
-    router: _TransitRouter, passes: Sequence[Pass], route: _Route, closed: bool, tolerance: float
+    router: _TransitRouter,
+    passes: Sequence[Pass],
+    route: _Route,
+    closed: bool,
+    tolerance: float,
+    departure: XY | None,
 ) -> _Route:
     """Bound the local search. Resolve obstacle detours only on promising moves."""
     points = [v for p in passes for v in (p[0], p[-1])]
+    seed = np.array(route.entries)
+    if departure is not None:
+        # Anchor a replaced first lane at its original start. The zero-length
+        # anchor participates in the cost only and never becomes a pass.
+        points[:0] = [departure, departure]
+        seed = np.r_[0, seed + 2]
     distances = np.zeros((len(points) + 1, len(points) + 1))
     distances[:-1, :-1] = cdist(points, points)
     known: set[tuple[int, int]] = set()
@@ -225,11 +247,19 @@ def _refine(
                 known.update(((i, j), (j, i)))
         return float(distances[exits, following].sum())
 
-    seed = np.array(route.entries)
     best, shortest = seed, route.transit_m
     # Reversing the tail gives the other end of the tour a chance to connect
     # to the fixed first pass, without changing any internal transition cost.
-    for order in (seed, np.r_[seed[0], seed[:0:-1] ^ 1]):
+    starts = [seed, np.r_[seed[0], seed[:0:-1] ^ 1]]
+    if len(passes) <= _GROUP_LIMIT:
+        # Group fragments in the same wing, starting on the side where the
+        # first row ends. On larger sites this adds many costly detour queries.
+        tail = seed[1:]
+        x = np.asarray(points)[:, 0]
+        grouped = tail[np.argsort(-(x[tail] + x[tail ^ 1]), stable=True)]
+        if not np.array_equal(grouped, tail):
+            starts.append(np.r_[seed[0], grouped])
+    for order in starts:
         length = measure(order, exact=True)
         for _ in range(_MOVES_PER_START):
             candidate = _best_move(order, distances, closed)
@@ -242,20 +272,28 @@ def _refine(
             best, shortest = order, length
     if best is seed:
         return route
-    improved = _assemble(router, passes, best.tolist(), closed)
+    entries = best if departure is None else best[1:] - 2
+    improved = _assemble(router, passes, entries.tolist(), closed, departure)
     return improved if improved.transit_m + tolerance < route.transit_m else route
 
 
 def route_passes(
-    area: Polygon, passes: Sequence[Pass], *, return_to_start: bool, reduce_transit: bool
+    area: Polygon,
+    passes: Sequence[Pass],
+    *,
+    return_to_start: bool,
+    reduce_transit: bool,
+    departure: XY | None = None,
 ) -> tuple[_Route, dict | None]:
     """Keep the best of row order, nearest end and local search, including the return."""
     router = _TransitRouter(area)
-    baseline = _assemble(router, passes, range(0, 2 * len(passes), 2), return_to_start)
+    tolerance = router.tolerance
+    if departure is not None and math.dist(departure, passes[0][0]) <= tolerance:
+        departure = None
+    baseline = _assemble(router, passes, range(0, 2 * len(passes), 2), return_to_start, departure)
     if not reduce_transit:
         return baseline, None
-    nearby = _assemble(router, passes, None, return_to_start)
-    tolerance = coordinate_tolerance(area)
+    nearby = _assemble(router, passes, None, return_to_start, departure)
     seed = nearby if nearby.transit_m + tolerance < baseline.transit_m else baseline
     # Keep dense surveys on the streaming route builders, without quadratic storage.
     selected = "Row order" if seed is baseline else "Nearest pass"
@@ -264,8 +302,8 @@ def route_passes(
         "nearest_pass_m": nearby.transit_m,
         "selected": selected,
     }
-    if 2 <= len(passes) <= _SEARCH_LIMIT:
-        best = _refine(router, passes, seed, return_to_start, tolerance)
+    if 2 <= len(passes) <= SEARCH_LIMIT:
+        best = _refine(router, passes, seed, return_to_start, tolerance, departure)
         comparison["local_search_m"] = best.transit_m
         if best is not seed:
             comparison["selected"] = "Local search"
