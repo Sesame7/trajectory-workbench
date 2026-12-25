@@ -59,18 +59,17 @@ def test_local_sweep_choice_map_playback_and_invalidation(downloads):
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     choose_source(app, "L-shaped site")
     assert widget(app.checkbox, "Reduce transit").value
-    assert "Try local sweeps" not in {c.label for c in app.checkbox}
+    assert widget(app.radio, "Sweep strategy").value == "Local"
     widget(app.checkbox, "Return to start").check()
-    widget(app.checkbox, "Compare sweep angles").check().run()
-    assert not widget(app.checkbox, "Try local sweeps").value
-    widget(app.checkbox, "Try local sweeps").check().run()
     widget(app.button, "Run").click().run()
     assert not app.error and not app.exception
+    run_id = app.session_state["run_id"]
+    assert widget(app.radio, "View plan").value == "Local sweeps"
     assert widget(app.metric, "Path length (m)").value == "1,064.33"
     assert any("14 → 8 passes" in c.value and "1,220.0 → 1,064.3 m" in c.value for c in app.caption)
     assert not any("Saved" in c.value for c in app.caption)
     layouts = next(df.value for df in app.dataframe if "Regions" in df.value)
-    assert layouts.loc[layouts["Selected"], "Local"].tolist() == ["90°"]
+    assert layouts.loc[layouts["Best"], "Local"].tolist() == ["90°"]
     angles = next(df.value for df in app.dataframe if "Best single" in df.value)
     assert angles.loc[angles["Best single"], "Angle (°)"].tolist() == [0]
     names = {t["name"] for t in plot(app)["data"]}
@@ -80,13 +79,84 @@ def test_local_sweep_choice_map_playback_and_invalidation(downloads):
     assert any("Pass 5 of 8 · Local" in c.value for c in app.caption)
     assert {"Local passes", "Sweep split"} <= {t["name"] for t in plot(app)["data"]}
     assert downloads and len(set(downloads)) == 1
-    widget(app.checkbox, "Try local sweeps").uncheck().run()
+    local = downloads[-1]
+    assert_frame_equal(load_coverage_csv(local), app.dataframe[0].value, check_exact=True)
+    widget(app.number_input, "Turn radius (m)").set_value(6.0).run()
+    assert "12 of 15" in app.warning[0].value
+    assert any("Single angle 26 of 27 · Local sweeps 12 of 15" in c.value for c in app.caption)
+    assert widget(app.slider, "Timeline (elapsed seconds)").value == 130
+    widget(app.radio, "View plan").set_value("Single angle").run()
+    assert not widget(app.toggle, "Playback").value
+    assert widget(app.metric, "Path length (m)").value == "1,220.00"
+    assert "Sweep split" not in {t["name"] for t in plot(app)["data"]}
+    assert "26 of 27" in app.warning[0].value
+    assert downloads[-1] != local
+    assert_frame_equal(load_coverage_csv(downloads[-1]), app.dataframe[0].value, check_exact=True)
+    widget(app.radio, "View plan").set_value("Local sweeps").run()
+    assert downloads[-1] == local
+    assert app.session_state["run_id"] == run_id
+    widget(app.radio, "Sweep strategy").set_value("Best angle").run()
     assert not app.metric and not app.toggle and not app.get("download_button")
+    assert "View plan" not in {r.label for r in app.radio}
     widget(app.button, "Run").click().run()
     assert widget(app.metric, "Path length (m)").value == "1,220.00"
     assert "Sweep split" not in {t["name"] for t in plot(app)["data"]}
     choose_source(app, "Rectangle")
-    assert "Try local sweeps" not in {c.label for c in app.checkbox}
+    assert "Local" not in widget(app.radio, "Sweep strategy").options
+    assert widget(app.radio, "Sweep strategy").value == "Best angle"
+
+
+def test_plan_switch_reuses_recorded_clock_and_updates_the_coverage_difference(
+    monkeypatch, downloads
+):
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "L-shaped site")
+    widget(app.radio, "Working footprint").set_value("Disc").run()
+    widget(app.checkbox, "Return to start").check()
+    widget(app.button, "Run").click().run()
+    assert not app.warning
+    widget(app.radio, "View plan").set_value("Single angle").run()
+    assert "Single angle covers 96.87%" in app.warning[0].value
+    upload = BytesIO(downloads[-1])
+    monkeypatch.setattr(st, "file_uploader", lambda *args, **kwargs: upload)
+    widget(app.selectbox, "Coverage evaluation").select("Recorded CSV").run()
+    assert not app.metric and not app.toggle
+    widget(app.button, "Run").click().run()
+    run_id = app.session_state["run_id"]
+    assert not app.error and not app.exception and not app.warning
+    assert widget(app.radio, "View plan").value == "Local sweeps"
+    assert widget(app.radio, "Coverage map").value == "Difference"
+    assert widget(app.metric, "Planned coverage (%)").value == "98.71"
+    assert widget(app.metric, "Recorded coverage (%)").value == "96.87"
+    layouts = next(df.value for df in app.dataframe if "Regions" in df.value)
+    assert not layouts.iloc[0]["Meets target"]
+    assert layouts.loc[layouts["Best"], "Meets target"].all()
+    routes = next(df.value for df in app.dataframe if "Metric" in df.value).set_index("Metric")
+    assert routes.loc["Swath coverage (%)"].to_dict() == {
+        "Single angle": "96.87",
+        "Local sweeps": "98.71",
+        "Recorded": "96.87",
+    }
+    assert widget(app.metric, "Plan only (m²)").value != "0.00"
+    assert "Plan only" in {s["name"] for s in plot(app)["layout"]["shapes"]}
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    moment = widget(app.slider, "Timeline (elapsed seconds)").value
+    assert isinstance(moment, (int, float)) and moment > 0
+    widget(app.radio, "View plan").set_value("Single angle").run()
+    assert widget(app.slider, "Timeline (elapsed seconds)").value == moment
+    assert widget(app.metric, "Planned coverage (%)").value == "96.87"
+    assert widget(app.metric, "Plan only (m²)").value == "0.00"
+    assert widget(app.metric, "Recorded only (m²)").value == "0.00"
+    assert "Plan only" not in {s["name"] for s in plot(app)["layout"]["shapes"]}
+    assert downloads[-1] == upload.getvalue()
+    widget(app.radio, "Coverage map").set_value("Plan").run()
+    assert not widget(app.toggle, "Playback").value
+    assert app.session_state["run_id"] == run_id
+    choose_source(app, "Rectangle")
+    assert widget(app.selectbox, "Coverage evaluation").value == "Recorded CSV"
+    assert widget(app.radio, "Sweep strategy").value == "Best angle"
+    assert not app.metric and not app.get("download_button")
 
 
 def test_irregular_site_controls_and_contour_playback():
@@ -226,7 +296,7 @@ def test_polygon_editing_preview_errors_and_hole_crossing_on_a_datetime_log(monk
     widget(app.toggle, "Playback").set_value(True).run()
     widget(app.button, "Next").click().run()
     assert any("2026-03-01 12:00:05+00:00" in c.value for c in app.caption)
-    widget(app.number_input, "Travel speed (m/s)").set_value(7.0).run()
+    widget(app.number_input, "Speed (m/s)").set_value(7.0).run()
     widget(app.text_area, "Polygon WKT (m)").set_value("POLYGON ((0 0,1 0,1 1))").run()
     assert app.error and widget(app.button, "Run").disabled
     assert not app.toggle and not app.metric and not app.get("download_button")
@@ -234,7 +304,7 @@ def test_polygon_editing_preview_errors_and_hole_crossing_on_a_datetime_log(monk
     polygon = "POLYGON ((0 0, 100 0, 100 40, 0 40, 0 0))"
     widget(app.text_area, "Polygon WKT (m)").set_value(polygon).run()
     assert not app.error and not app.metric
-    assert widget(app.number_input, "Travel speed (m/s)").value == 7.0
+    assert widget(app.number_input, "Speed (m/s)").value == 7.0
     assert widget(app.selectbox, "Coverage evaluation").value == "Recorded CSV"
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error
@@ -279,7 +349,7 @@ def test_angle_search_uses_selected_route_and_reports_unattainable_goal():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     choose_source(app, "Concave area")
     assert "Minimum coverage (%)" not in {w.label for w in app.number_input}
-    widget(app.checkbox, "Compare sweep angles").check().run()
+    widget(app.radio, "Sweep strategy").set_value("Best angle").run()
     assert widget(app.number_input, "Minimum coverage (%)").value == 98
     widget(app.button, "Run").click().run()
     assert not app.exception and not app.error and not app.warning
@@ -301,9 +371,44 @@ def test_angle_search_uses_selected_route_and_reports_unattainable_goal():
     assert widget(app.metric, "Swath coverage (%)").value == "60.00"
     assert "No route reached 100%" in app.warning[0].value
     assert "60.00%" in app.warning[0].value
-    widget(app.checkbox, "Compare sweep angles").uncheck().run()
+    widget(app.radio, "Sweep strategy").set_value("Fixed").run()
     assert not app.warning and not app.metric
     assert "Minimum coverage (%)" not in {w.label for w in app.number_input}
+
+
+def test_local_search_only_offers_a_switch_when_a_different_plan_wins():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "Area with obstacle")
+    widget(app.radio, "Sweep strategy").set_value("Local").run()
+    widget(app.button, "Run").click().run()
+    assert not app.error and not app.exception
+    assert "View plan" not in {w.label for w in app.radio}
+    assert any("Kept single direction" in c.value for c in app.caption)
+    layouts = next(df.value for df in app.dataframe if "Regions" in df.value)
+    assert len(layouts) > 1 and layouts.iloc[0]["Best"]
+    assert "Sweep split" not in {t["name"] for t in plot(app)["data"]}
+
+
+def test_a_ten_square_metre_gap_on_a_square_kilometre_never_displays_as_full_coverage():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    choose_source(app, "Polygon (WKT)")
+    widget(app.text_area, "Polygon WKT (m)").set_value(
+        "POLYGON ((0 0,1000 0,1000 1000,0 1000,0 0))"
+    ).run()
+    widget(app.radio, "Sweep strategy").set_value("Best angle").run()
+    widget(app.number_input, "Minimum coverage (%)").set_value(100.0)
+    widget(app.number_input, "Lane spacing (m)").set_value(1000.0)
+    widget(app.number_input, "Swath width (m)").set_value(999.99)
+    widget(app.button, "Run").click().run()
+    assert not app.error and not app.exception
+    assert "99.999%" in app.warning[0].value
+    assert widget(app.metric, "Swath coverage (%)").value == "99.999"
+    assert widget(app.metric, "Uncovered area (m²)").value == "10.00"
+    routes = next(df.value for df in app.dataframe if "Metric" in df.value).set_index("Metric")
+    assert routes.at["Swath coverage (%)", "Plan"] == "99.999"
+    widget(app.toggle, "Playback").set_value(True).run()
+    widget(app.button, "Next").click().run()
+    assert any("99.999%" in c.value and "Complete" in c.value for c in app.caption)
 
 
 def test_disc_preview_return_and_playback_show_actual_working_radius():

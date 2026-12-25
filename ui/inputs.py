@@ -20,7 +20,7 @@ from data.generators import (
 )
 from data.multi_target import MULTI_TARGET_DATASET, MultiTargetScenario
 from examples import example_csv
-from ui.coverage import polygon_input, recording_input
+from ui.coverage_inputs import polygon_input, recording_input
 
 TRAJECTORY_CSV = "Trajectory CSV"
 MEASUREMENT_CSV = "Measurement CSV"
@@ -50,7 +50,12 @@ class Inputs:
         return self.error is None and self.awaiting_file is None
 
 
-def _suggest_analysis() -> None:
+def _suggest_defaults() -> None:
+    if st.session_state["workspace"] == "Coverage":
+        if st.session_state["source_Coverage"] == "L-shaped site":
+            st.session_state["coverage_strategy"] = "Local"
+            st.session_state["reduce_transit"] = True
+        return
     source = st.session_state["source_Trajectory"]
     estimator = {
         "Noisy constant velocity": "Kalman CV",
@@ -157,7 +162,7 @@ def read_inputs(workspace: str) -> Inputs:
             "Data source",
             SOURCES[workspace],
             key=f"source_{workspace}",
-            on_change=_suggest_analysis if workspace == "Trajectory" else None,
+            on_change=_suggest_defaults if workspace != "Tracking" else None,
         )
     )
     try:

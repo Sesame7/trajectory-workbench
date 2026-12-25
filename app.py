@@ -7,7 +7,7 @@ from core.statistics import TrajectoryStatistics, trajectory_statistics
 from data.csv_import import MeasurementCSV
 from ui.analysis import COMPARE, Analysis, Run, run_analysis
 from ui.area_editor import edit_area
-from ui.coverage import coverage_details
+from ui.coverage import coverage_details, coverage_summary, select_plan
 from ui.inputs import SOURCES, Inputs, import_guide, read_inputs
 from ui.parameters import parameters
 from ui.playback import pause_playback, reset_playback, trajectory_view
@@ -26,6 +26,12 @@ LAYOUT_CSS = """
 .st-key-metrics [data-testid="stMetricValue"] { font-size: 1.15rem; line-height: 1.4; }
 .st-key-metrics [data-testid="stMetricLabel"] p { white-space: normal; }
 .st-key-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 981px) and (max-height: 800px) {
+    [data-testid="stMainBlockContainer"] { padding-top: 1rem; }
+    .st-key-controls, .st-key-workbench { row-gap: 0.25rem; }
+    .st-key-actions { margin: 0; }
+    .st-key-values { row-gap: 0.5rem; }
+}
 @media (min-width: 1250px) {
     .st-key-values:has(> :nth-child(10)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
@@ -74,7 +80,7 @@ def _results(data: Inputs, analysis: Analysis, requested: bool) -> Run | None:
     if requested:
         try:
             message = (
-                "Comparing sweep angles…"
+                "Comparing sweep layouts…"
                 if "minimum_coverage" in analysis.params
                 else "Running analysis…"
             )
@@ -88,9 +94,7 @@ def _results(data: Inputs, analysis: Analysis, requested: bool) -> Run | None:
     return saved
 
 
-def _heading(
-    data: Inputs, analysis: Analysis, run: Run | None, stats: TrajectoryStatistics | None
-) -> None:
+def _heading(data: Inputs, run: Run | None) -> Run | None:
     with st.container(key="heading", horizontal=True, vertical_alignment="center"):
         st.subheader(data.source, anchor=False, width="content")
         if run:
@@ -101,6 +105,17 @@ def _heading(
             "Edit area", icon=":material/polyline:", type="tertiary", on_click=pause_playback
         ):
             edit_area(data.area)
+        if data.area is not None and run:
+            return select_plan(run)
+    return run
+
+
+def _summary(
+    data: Inputs, analysis: Analysis, run: Run | None, stats: TrajectoryStatistics | None
+) -> None:
+    if data.area is not None:
+        coverage_summary(data, analysis.params, run.result if run else None)
+        return
     parts = [analysis.function]
     if analysis.method:
         parts.append("Estimator comparison" if analysis.method == COMPARE else analysis.method)
@@ -117,25 +132,6 @@ def _heading(
             parts.append(f"{data.scans.summary['Duration (s)']:,.6g} s")
         else:
             parts.append("3 targets crossing at 30 s")
-    elif data.area is not None:
-        parts = [f"{data.area.area:,.2f} m²"]
-        if holes := len(data.area.interiors):
-            parts.append(f"{holes} obstacle{'s' if holes > 1 else ''}")
-        if "working_radius" in analysis.params:
-            parts.append(f"Disc radius {analysis.params['working_radius']:g} m")
-        else:
-            parts.append(f"Strip width {analysis.params['swath_width']:g} m")
-        if run and run.result:
-            plan = run.result
-            if "angle_search" not in plan.metadata:
-                parts.append(f"Sweep {plan.metadata['angle_degrees']:g}°")
-            if data.centre_limits is not None:
-                label = "Base spacing" if "regions" in plan.metadata else "Lane spacing"
-                parts.append(f"{label} {plan.metadata['spacing_m']:.2f} m")
-            if edges := plan.metadata.get("edge_pass_numbers"):
-                parts.append(f"{len(edges)} edge pass{'es' if len(edges) > 1 else ''}")
-            if "return_path" in plan.geometry:
-                parts.append(f"Return {plan.geometry['return_path'].length:,.2f} m")
     st.caption(" · ".join(parts))
 
 
@@ -153,17 +149,17 @@ def main() -> None:
             import_guide(data.awaiting_file)
         return
 
-    with st.container(gap="xsmall"):
-        run = _results(data, analysis, requested)
-        result = run.result if run else None
+    with st.container(key="workbench", gap="xsmall"):
+        saved = _results(data, analysis, requested)
+        run = _heading(data, saved)
         stats = trajectory_statistics(data.track) if data.track is not None else None
-        _heading(data, analysis, run, stats)
+        _summary(data, analysis, run, stats)
         if data.error:
             st.error(data.error)
         trajectory_view(data, analysis, run)
         if data.area is not None:
-            if run and result:
-                coverage_details(result, run.execution)
+            if saved and run:
+                coverage_details(saved, run)
             else:
                 with st.expander("Polygon WKT (m)"):
                     st.code(data.area.wkt, language=None)

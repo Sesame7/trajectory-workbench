@@ -19,7 +19,7 @@ from data.csv_import import MeasurementCSV
 from data.multi_target import MultiTargetScenario
 from data.tracking_export import build_tracker_exports
 from ui.analysis import Analysis, Run
-from ui.coverage import coverage_map
+from ui.coverage import coverage_map, format_coverage
 from ui.gating import gating_details
 from ui.inputs import Inputs
 from ui.tracking import tracking_details
@@ -213,7 +213,7 @@ def trajectory_view(data: Inputs, analysis: Analysis, run: Run | None) -> None:
         if result is run.result:
             survey = PlanPlayback(result)
     revision = (
-        analysis.signature(data),
+        run.signature if run and result is run.result else analysis.signature(data),
         st.session_state.get("run_id") if run else None,
         run is not None and result is not run.result,
     )
@@ -298,8 +298,10 @@ def trajectory_view(data: Inputs, analysis: Analysis, run: Run | None) -> None:
         progress = None
         if frame is not None and data.area is not None:
             covered = frame.covered.area
-            percent = 100 * covered / data.area.area
-            progress = f"**{percent:.2f}%** · {covered:,.1f} m² covered · {frame.phase}"
+            percent = format_coverage(
+                100 * covered / data.area.area, analysis.params.get("minimum_coverage", 100)
+            )
+            progress = f"**{percent}%** · {covered:,.1f} m² covered · {frame.phase}"
             summary = "Constant plan speed · Full-run metrics"
         elif data.area is not None:
             summary = "Recorded samples · Full-run footprints and metrics"

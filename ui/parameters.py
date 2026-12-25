@@ -6,7 +6,7 @@ from algorithms.coverage import disc_centre_area
 from algorithms.simplification import BUCKET_STRATEGIES
 from data.multi_target import MultiTargetScenario
 from ui.analysis import ASSIGNMENTS, COMPARE, TRACKING_MODES, TRAJECTORY_METHODS, Analysis
-from ui.coverage import coverage_parameters
+from ui.coverage_inputs import coverage_parameters
 from ui.inputs import Inputs
 
 
@@ -208,7 +208,7 @@ def parameters(data: Inputs, workspace: str) -> Analysis | None:
     if workspace == "Coverage":
         area = data.area
         params = coverage_parameters(
-            can_detour=area is not None and not area.equals(area.convex_hull),
+            can_detour=area is None or not area.equals(area.convex_hull),
             reduce_by_default=data.source in ("Irregular site", "L-shaped site"),
         )
         if not data.ready:

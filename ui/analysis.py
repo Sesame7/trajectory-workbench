@@ -8,8 +8,8 @@ import pandas as pd
 from algorithms import tracking
 from algorithms.association import ASSOCIATION_METHODS, associate_timeline
 from algorithms.coasting import coast_track
-from algorithms.coverage import optimize_sweep_angle, plan_lawn_mower_coverage
-from algorithms.coverage_evaluation import compare_coverage
+from algorithms.coverage import compare_sweep_angles, plan_lawn_mower_coverage
+from algorithms.coverage_evaluation import compare_coverage, compare_footprints
 from algorithms.estimation import (
     ESTIMATORS,
     alpha_beta,
@@ -60,6 +60,7 @@ class Run:
     result: AlgorithmResult | None = None
     comparison: dict[str, AlgorithmResult] | None = None
     execution: AlgorithmResult | None = None
+    single: Run | None = None
 
 
 def _track_scans(data: Inputs, analysis: Analysis) -> AlgorithmResult:
@@ -88,10 +89,18 @@ def run_analysis(data: Inputs, analysis: Analysis) -> Run:
     if data.scans is not None:
         run.result = _track_scans(data, analysis)
     elif data.area is not None:
-        planner = optimize_sweep_angle if "minimum_coverage" in params else plan_lawn_mower_coverage
-        run.result = planner(data.area, **params)
+        single = None
+        if "minimum_coverage" in params:
+            run.result, single = compare_sweep_angles(data.area, **params)
+        else:
+            run.result = plan_lawn_mower_coverage(data.area, **params)
         if data.recording is not None:
             run.execution = compare_coverage(run.result, data.recording)
+        if single is not None:
+            single.metadata["local_search"] = run.result.metadata["local_search"]
+            run.single = Run((*run.signature, "single"), result=single)
+            if run.execution is not None:
+                run.single.execution = compare_footprints(single, run.execution)
     else:
         assert data.track is not None
         if data.truth is not None:
@@ -106,5 +115,8 @@ def run_analysis(data: Inputs, analysis: Analysis) -> Run:
             algorithm = TRAJECTORY_METHODS[analysis.function][analysis.method]
             run.result = algorithm(data.track, **params)
     if run.result is not None:
-        run.result.metrics["Runtime (ms)"] = (perf_counter() - started) * 1000
+        elapsed = (perf_counter() - started) * 1000
+        run.result.metrics["Runtime (ms)"] = elapsed
+        if run.single and run.single.result:
+            run.single.result.metrics["Runtime (ms)"] = elapsed
     return run
