@@ -9,7 +9,7 @@ from shapely import affinity
 from shapely.geometry import LineString, MultiLineString, Polygon, box
 from shapely.ops import unary_union
 
-from algorithms.coverage import disc_centre_area, optimize_sweep_angle
+from algorithms.coverage import compare_sweep_angles, disc_centre_area, optimize_sweep_angle
 from algorithms.coverage_evaluation import compare_coverage
 from algorithms.coverage_playback import PlanPlayback
 from data.coverage import coverage_route_csv
@@ -21,6 +21,23 @@ def _compare(site, **options):
     return optimize_sweep_angle(
         site, return_to_start=True, reduce_transit=True, local_sweeps=True, **options
     )
+
+
+def test_comparison_preserves_the_best_single_angle_and_its_own_target_status():
+    area = generate_area("L-shaped site")
+    local, single = compare_sweep_angles(
+        area, working_radius=5, return_to_start=True, reduce_transit=True, local_sweeps=True
+    )
+    assert single is not None
+    assert local.metadata["angle_search"]["met_target"]
+    assert not single.metadata["angle_search"]["met_target"]
+    assert "regions" not in single.metadata and "local_search" not in single.metadata
+    reference = optimize_sweep_angle(
+        area, working_radius=5, return_to_start=True, reduce_transit=True
+    )
+    assert single.metrics == reference.metrics and single.metadata == reference.metadata
+    assert_frame_equal(single.tracks, reference.tracks, check_exact=True)
+    assert_frame_equal(local.tracks, _compare(area, working_radius=5).tracks, check_exact=True)
 
 
 @pytest.mark.parametrize("angle", [0, 23])
@@ -129,7 +146,10 @@ def test_fewer_passes_can_lose_on_whole_route_cost():
     site = box(0, 0, 150, 25).union(box(0, 25, 25, 65)).union(box(125, 25, 150, 65))
     assert isinstance(site, Polygon)
     global_plan = optimize_sweep_angle(site, return_to_start=True, reduce_transit=True)
-    best = _compare(site)
+    best, second = compare_sweep_angles(
+        site, return_to_start=True, reduce_transit=True, local_sweeps=True
+    )
+    assert second is None
     search = best.metadata["local_search"]
     assert not search["selected"] and "regions" not in best.metadata
     assert best.metrics["Survey passes"] == 17

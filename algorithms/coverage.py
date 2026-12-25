@@ -22,6 +22,7 @@ from algorithms.coverage_routing import SEARCH_LIMIT, XY, route_passes
 from core.result import AlgorithmResult
 
 __all__ = [
+    "compare_sweep_angles",
     "disc_centre_area",
     "evaluate_coverage",
     "optimize_sweep_angle",
@@ -240,7 +241,40 @@ def optimize_sweep_angle(
     minimum_coverage: float = 98.0,
     local_sweeps: bool = False,
 ) -> AlgorithmResult:
-    """Select a short route subject to a target coverage percentage.
+    """Select the shortest qualifying plan, or the one closest to the target."""
+    best, _ = compare_sweep_angles(
+        area,
+        spacing=spacing,
+        swath_width=swath_width,
+        working_radius=working_radius,
+        keep_disc_inside=keep_disc_inside,
+        return_to_start=return_to_start,
+        reduce_transit=reduce_transit,
+        edge_passes=edge_passes,
+        angle_degrees=angle_degrees,
+        speed=speed,
+        minimum_coverage=minimum_coverage,
+        local_sweeps=local_sweeps,
+    )
+    return best
+
+
+def compare_sweep_angles(
+    area: Polygon,
+    *,
+    spacing: float = 10.0,
+    swath_width: float | None = None,
+    working_radius: float | None = None,
+    keep_disc_inside: bool = True,
+    return_to_start: bool = False,
+    reduce_transit: bool = False,
+    edge_passes: bool = False,
+    angle_degrees: float = 0.0,
+    speed: float = 5.0,
+    minimum_coverage: float = 98.0,
+    local_sweeps: bool = False,
+) -> tuple[AlgorithmResult, AlgorithmResult | None]:
+    """Return the winning plan and, when different, the best single-angle plan.
 
     Evaluate a bounded set of directions with the same planner. If none reaches
     the target, minimise the shortfall first. Optionally compare local sweeps
@@ -296,20 +330,26 @@ def optimize_sweep_angle(
     if best is None or best_rank is None or best_grid is None:
         raise ValueError(f"No candidate route could be planned. {skipped[0]['Reason']}")
     global_angle = best.metadata["angle_degrees"]
-    if local_sweeps:
-        best = _compare_local(survey, best, best_grid, minimum_coverage)
     best.metadata["angle_search"] = {
         "global_angle": global_angle,
         "requested_angle": angle_degrees % 180,
         "minimum_coverage": minimum_coverage,
-        "met_target": _rank(best, minimum_coverage)[0] == 0,
+        "met_target": best_rank[0] == 0,
         "candidates": candidates,
         "skipped": skipped,
     }
-    return best
+    if local_sweeps:
+        winner = _compare_local(survey, best, best_grid, minimum_coverage)
+        if winner is not best:
+            winner.metadata["angle_search"] = {
+                **best.metadata["angle_search"],
+                "met_target": _rank(winner, minimum_coverage)[0] == 0,
+            }
+            return winner, best
+    return best, None
 
 
-def _layout_row(plan: AlgorithmResult) -> dict:
+def _layout_row(plan: AlgorithmResult, meets_target: bool) -> dict:
     regions = plan.metadata.get("regions", [])
     angles = sorted({region["angle_degrees"] for region in regions})
     m = plan.metrics
@@ -322,6 +362,7 @@ def _layout_row(plan: AlgorithmResult) -> dict:
         "Repeat (%)": m["Repeated coverage (%)"],
         "Path (m)": m["Path length (m)"],
         "Transit (m)": m["Transit length (m)"],
+        "Meets target": meets_target,
     }
 
 
@@ -332,7 +373,8 @@ def _compare_local(
     base_angle = baseline.metadata["angle_degrees"]
     start = Point(grid.passes[0][0])
     best = baseline
-    rows = [_layout_row(baseline)]
+    best_rank = _rank(baseline, target)
+    rows = [_layout_row(baseline, best_rank[0] == 0)]
     selected = 0
     skipped = []
     for angle in (base_angle, (base_angle + 90) % 180):
@@ -355,9 +397,10 @@ def _compare_local(
             except (ValueError, GEOSException) as exc:
                 skipped.append(f"{angle:g}°: {exc}")
                 continue
-            rows.append(_layout_row(plan))
-            if _rank(plan, target) < _rank(best, target):
-                best = plan
+            rank = _rank(plan, target)
+            rows.append(_layout_row(plan, rank[0] == 0))
+            if rank < best_rank:
+                best, best_rank = plan, rank
                 selected = len(rows) - 1
     best.metadata["local_search"] = {"candidates": rows, "selected": selected, "skipped": skipped}
     return best

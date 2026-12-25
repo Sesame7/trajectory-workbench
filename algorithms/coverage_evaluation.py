@@ -3,6 +3,7 @@
 import math
 from collections import deque
 from collections.abc import Iterable
+from dataclasses import replace
 from itertools import groupby
 
 import numpy as np
@@ -248,8 +249,7 @@ def _outside_segments(area: Polygon, route: pd.DataFrame) -> tuple[pd.DataFrame,
     return events, MultiLineString(shapely.get_parts(outside[mask]).tolist())
 
 
-def compare_coverage(plan: AlgorithmResult, recording: pd.DataFrame) -> AlgorithmResult:
-    """Compare full footprints in the same XY frame, independent of the two clocks."""
+def _comparison_area(plan: AlgorithmResult) -> Polygon:
     area = plan.geometry.get("area")
     if (
         not isinstance(area, Polygon)
@@ -257,12 +257,39 @@ def compare_coverage(plan: AlgorithmResult, recording: pd.DataFrame) -> Algorith
         or "swath_width_m" not in plan.metadata
     ):
         raise ValueError("Comparison requires a completed polygon coverage plan.")
+    return area
+
+
+def compare_coverage(plan: AlgorithmResult, recording: pd.DataFrame) -> AlgorithmResult:
+    """Compare full footprints in the same XY frame, independent of the two clocks."""
+    area = _comparison_area(plan)
     radius = plan.metadata.get("working_radius_m")
     actual = evaluate_coverage_route(
         area,
         recording,
         swath_width=plan.metadata["swath_width_m"] if radius is None else None,
         working_radius=radius,
+    )
+    actual.events, outside = _outside_segments(area, recording)
+    actual.geometry["outside"] = outside
+    actual.metrics["Outside target (m)"] = outside.length
+    return compare_footprints(plan, actual)
+
+
+def compare_footprints(plan: AlgorithmResult, actual: AlgorithmResult) -> AlgorithmResult:
+    """Reuse a measured recording when switching plans for the same site and tool."""
+    area = _comparison_area(plan)
+    measured_area = _comparison_area(actual)
+    if (area is not measured_area and not area.equals(measured_area)) or any(
+        plan.metadata.get(key) != actual.metadata.get(key)
+        for key in ("swath_width_m", "working_radius_m")
+    ):
+        raise ValueError("Both routes must use the same target area and working footprint.")
+    actual = replace(
+        actual,
+        geometry=actual.geometry.copy(),
+        metrics=actual.metrics.copy(),
+        metadata=actual.metadata.copy(),
     )
     planned, recorded = plan.geometry["swath"], actual.geometry["swath"]
     actual.geometry.update(
@@ -272,8 +299,7 @@ def compare_coverage(plan: AlgorithmResult, recording: pd.DataFrame) -> Algorith
         added=_area_only(recorded.difference(planned), area),
         neither=_area_only(plan.geometry["uncovered"].difference(recorded), area),
     )
-    actual.events, outside = _outside_segments(area, recording)
-    actual.geometry["outside"] = outside
+    actual.metadata.pop("clearance_met", None)
     if clearance := plan.metadata.get("clearance_m"):
         measured = float(actual.metrics["Minimum clearance (m)"])
         actual.metadata["clearance_met"] = measured + coordinate_tolerance(area) >= clearance
@@ -281,7 +307,6 @@ def compare_coverage(plan: AlgorithmResult, recording: pd.DataFrame) -> Algorith
         {
             "Plan only (m²)": actual.geometry["missed"].area,
             "Recorded only (m²)": actual.geometry["added"].area,
-            "Outside target (m)": outside.length,
         }
     )
     return actual

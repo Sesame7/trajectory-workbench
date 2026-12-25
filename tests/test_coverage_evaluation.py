@@ -8,7 +8,11 @@ from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from algorithms.coverage import evaluate_coverage, plan_lawn_mower_coverage
-from algorithms.coverage_evaluation import compare_coverage, evaluate_coverage_route
+from algorithms.coverage_evaluation import (
+    compare_coverage,
+    compare_footprints,
+    evaluate_coverage_route,
+)
 from core.result import AlgorithmResult
 from data.coverage import coverage_route_csv, load_polygon_wkt
 from data.csv_import import load_coverage_csv, load_csv_trajectory
@@ -16,6 +20,30 @@ from data.generators import generate_area
 from tests.helpers import track
 
 HOLED = "POLYGON ((0 0, 10 0, 10 10, 0 10, 0 0), (4 3, 6 3, 6 7, 4 7, 4 3))"
+
+
+def test_reusing_a_recording_only_replaces_plan_dependent_overlays():
+    area = generate_area()
+    inside = plan_lawn_mower_coverage(area, working_radius=5)
+    outside = plan_lawn_mower_coverage(area, working_radius=5, keep_disc_inside=False)
+    assert outside.tracks is not None
+    recording = compare_coverage(inside, outside.tracks)
+    compared = compare_footprints(outside, recording)
+    assert compared.tracks is recording.tracks and compared.events is recording.events
+    assert compared.geometry["swath"] is recording.geometry["swath"]
+    assert "clearance_met" not in compared.metadata
+    assert recording.metadata["clearance_met"] is False
+    assert compared.geometry["added"].is_empty
+    assert compared.metrics["Recorded only (m²)"] == 0
+    assert not recording.geometry["added"].is_empty
+    assert float(recording.metrics["Recorded only (m²)"]) > 0
+    for different in (
+        plan_lawn_mower_coverage(area, working_radius=4),
+        plan_lawn_mower_coverage(area, swath_width=10),
+        plan_lawn_mower_coverage(generate_area("Concave area"), working_radius=5),
+    ):
+        with pytest.raises(ValueError, match="same target area and working footprint"):
+            compare_footprints(different, recording)
 
 
 def test_abutting_decimal_swaths_hide_only_roundoff_cracks():
@@ -150,6 +178,8 @@ def test_stationary_samples_have_duration_without_a_sweep_or_excursion():
 def test_comparison_requires_a_plan():
     with pytest.raises(ValueError, match="completed polygon coverage plan"):
         compare_coverage(AlgorithmResult(), track([1, 2]))
+    with pytest.raises(ValueError, match="completed polygon coverage plan"):
+        compare_footprints(plan_lawn_mower_coverage(generate_area()), AlgorithmResult())
 
 
 @pytest.mark.parametrize(
