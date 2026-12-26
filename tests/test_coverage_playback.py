@@ -38,10 +38,11 @@ def test_edge_progress_includes_bends_and_matches_independent_prefix_evaluation(
     assert plan.tracks is not None
     original = plan.tracks.copy(deep=True)
     playback = PlanPlayback(plan)
+    pass_ids = original["pass_id"].to_numpy()
     edge = next(
-        n for n in plan.metadata["edge_pass_numbers"] if (original["pass_id"] == str(n)).sum() >= 3
+        n for n in plan.metadata["edge_pass_numbers"] if np.count_nonzero(pass_ids == str(n)) >= 3
     )
-    times = original.loc[original["pass_id"] == str(edge), "timestamp"].to_numpy(float)
+    times = original.loc[pass_ids == str(edge), "timestamp"].to_numpy(float)
     halfway = (times[1] + times[2]) / 2
     for t in (times[1], halfway, times[-1], times[0], halfway):
         frame = playback.at(t)

@@ -56,7 +56,7 @@ def test_concave_route_can_leave_the_bottom_row_group_and_return(closed, length,
     assert p.metrics["Survey passes"] == 12
     assert p.metadata["transit_comparison"]["nearest_pass_m"] == pytest.approx(greedy)
     if closed:
-        assert (check_turn_radius(p, 3)["Issue"] == "").all()
+        assert all(issue == "" for issue in check_turn_radius(p, 3)["Issue"])
 
 
 @pytest.mark.parametrize("closed", [False, True])
@@ -65,6 +65,7 @@ def test_no_change_for_a_tie_or_one_pass(closed):
         site = box(0, 0, 120, height)
         baseline = plan_lawn_mower_coverage(site, return_to_start=closed)
         result = plan_lawn_mower_coverage(site, return_to_start=closed, reduce_transit=True)
+        assert baseline.tracks is not None and result.tracks is not None
         assert_frame_equal(baseline.tracks, result.tracks, check_exact=True)
         assert result.metadata["transit_comparison"]["selected"] == "Row order"
 

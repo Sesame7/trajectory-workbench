@@ -92,7 +92,7 @@ def _measure(site, area, footprint, mode, target):
         "length_m": m["Path length (m)"],
         "transit_m": m["Transit length (m)"],
         "rate_m2_s": m["Covered area rate (m²/s)"],
-        "turn_conflicts_3m": int((turns["Issue"] != "").sum()),
+        "turn_conflicts_3m": sum(issue != "" for issue in turns["Issue"]),
         "planner_ms": round(elapsed * 1000, 2),
     }
 

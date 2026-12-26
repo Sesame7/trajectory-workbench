@@ -70,6 +70,7 @@ def test_four_obstacles_detour_savings_are_real_and_deterministic():
     repeat = plan_lawn_mower_coverage(
         site, working_radius=5, return_to_start=True, reduce_transit=True
     )
+    assert plan.tracks is not None and repeat.tracks is not None
     assert_frame_equal(plan.tracks, repeat.tracks, check_exact=True)
 
 
@@ -148,6 +149,7 @@ def test_angle_search_measures_the_selected_edge_and_transit_options():
     direct = plan_lawn_mower_coverage(
         area, working_radius=5, angle_degrees=best.metadata["angle_degrees"], **settings
     )
+    assert best.tracks is not None and direct.tracks is not None
     assert_frame_equal(best.tracks, direct.tracks)
     assert best.metadata["edge_pass_numbers"] == direct.metadata["edge_pass_numbers"]
     assert best.metadata["transit_comparison"] == direct.metadata["transit_comparison"]

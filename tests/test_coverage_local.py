@@ -36,8 +36,11 @@ def test_comparison_preserves_the_best_single_angle_and_its_own_target_status():
         area, working_radius=5, return_to_start=True, reduce_transit=True
     )
     assert single.metrics == reference.metrics and single.metadata == reference.metadata
+    assert single.tracks is not None and reference.tracks is not None
     assert_frame_equal(single.tracks, reference.tracks, check_exact=True)
-    assert_frame_equal(local.tracks, _compare(area, working_radius=5).tracks, check_exact=True)
+    repeat = _compare(area, working_radius=5)
+    assert local.tracks is not None and repeat.tracks is not None
+    assert_frame_equal(local.tracks, repeat.tracks, check_exact=True)
 
 
 @pytest.mark.parametrize("angle", [0, 23])
@@ -160,6 +163,7 @@ def test_fewer_passes_can_lose_on_whole_route_cost():
         for row in search["candidates"]
     )
     assert best.metrics == global_plan.metrics
+    assert best.tracks is not None and global_plan.tracks is not None
     assert_frame_equal(best.tracks, global_plan.tracks, check_exact=True)
 
 
