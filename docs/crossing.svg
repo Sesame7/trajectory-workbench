@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1008 360" width="1008" height="360" role="img" aria-labelledby="title desc">
+<title id="title">Two tracks at a crossing in the three-target simulation</title>
+<desc id="desc">At 30 seconds track 2 takes the observation from target 2 and track 5 takes the one from target 1. Half a second later the assignments return to the earlier pairing.</desc>
+<rect x="1" y="1" width="1006" height="358" rx="14" fill="#F8FAFD" stroke="#CDD9E4" stroke-width="2"/>
+<path d="M505 26V334" stroke="#CFDBE6" stroke-width="1.5"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="34" y="46" font-size="26" fill="#142F49" font-weight="700" text-anchor="start">Estimated paths</text>
+<text x="468" y="46" font-size="20" fill="#4B647B" font-weight="400" text-anchor="end">22–38 s</text>
+<path d="M85 75V317" stroke="#DBE6EE"/>
+<path d="M140 75V317" stroke="#DBE6EE"/>
+<path d="M30 306H470" stroke="#DBE6EE"/>
+<path d="M195 75V317" stroke="#DBE6EE"/>
+<path d="M30 251H470" stroke="#DBE6EE"/>
+<path d="M250 75V317" stroke="#9FB8CA"/>
+<path d="M30 196H470" stroke="#9FB8CA"/>
+<path d="M305 75V317" stroke="#DBE6EE"/>
+<path d="M30 141H470" stroke="#DBE6EE"/>
+<path d="M360 75V317" stroke="#DBE6EE"/>
+<path d="M30 86H470" stroke="#DBE6EE"/>
+<path d="M415 75V317" stroke="#DBE6EE"/>
+<path d="M78.2 290.9 78.4 285.8 100.0 272.3 118.1 271.4 130.4 265.7 140.3 263.1 150.5 251.3 160.4 243.1 172.2 241.8 181.1 232.5 187.5 224.0 206.5 218.8 215.3 215.0 221.9 203.5 227.0 199.8 235.4 192.2 247.7 181.0 261.6 177.8 266.4 166.9 273.4 165.8 284.5 169.9 302.7 164.5 313.4 159.3 323.4 154.8 345.3 146.3 350.4 136.7 361.5 130.7 371.2 121.0 384.0 118.4 395.2 112.5 405.4 107.1 415.6 101.2 424.5 95.9" stroke="#1067AB" stroke-linecap="round" stroke-linejoin="round" stroke-width="4" fill="none"/>
+<circle cx="424.5" cy="95.9" r="6" fill="#1067AB"/>
+<text x="424.5" y="82.9" font-size="19" fill="#1067AB" font-weight="700" text-anchor="middle">track-2</text>
+<circle cx="247.7" cy="181.0" r="7" stroke="white" stroke-width="2.5" fill="#1067AB"/>
+<path d="M434.3 288.9 417.7 294.4 407.9 282.9 395.4 272.3 386.4 263.8 375.8 258.3 361.7 246.0 342.1 248.2 327.1 236.8 316.4 233.3 304.4 227.6 290.7 228.7 279.3 225.5 270.4 220.3 262.7 213.1 251.3 207.9 234.4 204.6 226.8 194.4 212.3 196.3 207.6 194.4 202.2 184.1 191.7 179.1 181.2 174.1 179.4 163.9 168.7 146.8 167.6 142.7 155.9 133.7 148.6 131.9 132.9 126.3 122.5 110.8 109.1 102.3 99.0 95.0 87.3 90.5" stroke="#7243B4" stroke-linecap="round" stroke-linejoin="round" stroke-width="4" fill="none"/>
+<circle cx="87.3" cy="90.5" r="6" fill="#7243B4"/>
+<text x="87.3" y="77.5" font-size="19" fill="#7243B4" font-weight="700" text-anchor="middle">track-5</text>
+<circle cx="234.4" cy="204.6" r="7" stroke="white" stroke-width="2.5" fill="#7243B4"/>
+<path d="M195 327h110m-110 -5v10m110 -10v10" fill="none" stroke="#4B647B" stroke-width="2"/>
+<text x="250" y="317" font-size="17" fill="#4B647B" font-weight="400" text-anchor="middle">10 m</text>
+<text x="542" y="46" font-size="26" fill="#142F49" font-weight="700" text-anchor="start">Source of each observation</text>
+<text x="594" y="96" font-size="21" fill="#4B647B" font-weight="700" text-anchor="middle">Time</text>
+<text x="746" y="96" font-size="21" fill="#1067AB" font-weight="700" text-anchor="middle">track-2</text>
+<text x="906" y="96" font-size="21" fill="#7243B4" font-weight="700" text-anchor="middle">track-5</text>
+<path d="M540 111H973" stroke="#BFCFDE" stroke-width="1.5"/>
+<text x="594" y="143" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">29.0 s</text>
+<text x="746" y="143" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">target-1</text>
+<text x="906" y="143" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">target-2</text>
+<text x="594" y="188" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">29.5 s</text>
+<text x="746" y="188" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">target-1</text>
+<text x="906" y="188" font-size="20" fill="#4B647B" font-weight="400" text-anchor="middle">No update</text>
+<rect x="537" y="205" width="438" height="42" rx="8" fill="#FFEBCC"/>
+<text x="594" y="233" font-size="20" fill="#824312" font-weight="700" text-anchor="middle">30.0 s</text>
+<text x="746" y="233" font-size="20" fill="#824312" font-weight="700" text-anchor="middle">target-2</text>
+<text x="906" y="233" font-size="20" fill="#824312" font-weight="700" text-anchor="middle">target-1</text>
+<text x="594" y="278" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">30.5 s</text>
+<text x="746" y="278" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">target-1</text>
+<text x="906" y="278" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">target-2</text>
+<text x="594" y="323" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">31.0 s</text>
+<text x="746" y="323" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">target-1</text>
+<text x="906" y="323" font-size="20" fill="#142F49" font-weight="400" text-anchor="middle">target-2</text>
+</g>
+</svg>

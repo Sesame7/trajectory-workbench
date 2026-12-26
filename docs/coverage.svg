@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1008" height="556" viewBox="0 0 1008 556" role="img" aria-labelledby="title desc">
+<title id="title">Two survey plans for the L-shaped site</title>
+<desc id="desc">At full coverage the single-angle route uses fourteen passes and 1,220 metres. Rotating the upper passes by ninety degrees uses eight passes and 1,064.3 metres, including the return to the same start.</desc>
+<rect x="1" y="1" width="1006" height="554" rx="14" fill="#F8FAFD" stroke="#CDD9E4" stroke-width="2"/>
+<path d="M504 27V471M42 496H966" stroke="#CFDBE6" stroke-width="1.5"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<g transform="translate(0 0)">
+<text x="52" y="47" fill="#142F49" font-size="28" font-weight="700" text-anchor="start">Single angle</text>
+<text x="452" y="46" fill="#00765A" font-size="19" font-weight="700" text-anchor="end">100% coverage</text>
+<path d="M56,470 448,470 448,358 168,358 168,78 56,78 56,470Z" stroke="#93AFC7" stroke-width="1.5" fill="#E2EFF9"/>
+<path d="M56,456 448,456" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(252 456) rotate(0)"/>
+<path d="M448,428 56,428" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(252 428) rotate(180)"/>
+<path d="M56,400 448,400" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(252 400) rotate(0)"/>
+<path d="M448,372 56,372" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(252 372) rotate(180)"/>
+<path d="M56,344 168,344" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 344) rotate(0)"/>
+<path d="M168,316 56,316" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 316) rotate(180)"/>
+<path d="M56,288 168,288" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 288) rotate(0)"/>
+<path d="M168,260 56,260" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 260) rotate(180)"/>
+<path d="M56,232 168,232" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 232) rotate(0)"/>
+<path d="M168,204 56,204" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 204) rotate(180)"/>
+<path d="M56,176 168,176" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 176) rotate(0)"/>
+<path d="M168,148 56,148" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 148) rotate(180)"/>
+<path d="M56,120 168,120" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 120) rotate(0)"/>
+<path d="M168,92 56,92" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(112 92) rotate(180)"/>
+<path d="M448,456 448,428 M56,428 56,400 M448,400 448,372 M56,372 56,344 M168,344 168,316 M56,316 56,288 M168,288 168,260 M56,260 56,232 M168,232 168,204 M56,204 56,176 M168,176 168,148 M56,148 56,120 M168,120 168,92 M56,92 56,456" fill="none" stroke="#142F49" stroke-dasharray="6 4" stroke-width="3.5"/>
+<circle cx="56" cy="456" r="8" fill="#00765A" stroke="#FFF" stroke-width="3"/>
+<text x="217" y="152" fill="#4B647B" font-size="19" font-weight="400" text-anchor="start">Route length</text>
+<text x="215" y="202" fill="#142F49" font-size="43" font-weight="700" text-anchor="start">1,220 m</text>
+<text x="217" y="251" fill="#142F49" font-size="21" font-weight="400" text-anchor="start">14 survey passes</text>
+<text x="217" y="287" fill="#4B647B" font-size="21" font-weight="400" text-anchor="start">260 m in transit</text>
+</g>
+<g transform="translate(504 0)">
+<text x="52" y="47" fill="#142F49" font-size="28" font-weight="700" text-anchor="start">Local sweeps</text>
+<text x="452" y="46" fill="#00765A" font-size="19" font-weight="700" text-anchor="end">100% coverage</text>
+<path d="M56,470 448,470 448,358 168,358 168,78 56,78 56,470Z" stroke="#93AFC7" stroke-width="1.5" fill="#E2EFF9"/>
+<path d="M57 79h110v279H57z" fill="#EDE5FA"/>
+<path d="M56,456 448,456" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(252 456) rotate(0)"/>
+<path d="M448,428 56,428" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(252 428) rotate(180)"/>
+<path d="M56,400 448,400" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(252 400) rotate(0)"/>
+<path d="M448,372 56,372" stroke="#1A69AA" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#1A69AA" transform="translate(252 372) rotate(180)"/>
+<path d="M70,344 70,78" stroke="#7243B4" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#7243B4" transform="translate(70 211) rotate(-90)"/>
+<path d="M98,78 98,344" stroke="#7243B4" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#7243B4" transform="translate(98 211) rotate(90)"/>
+<path d="M126,344 126,78" stroke="#7243B4" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#7243B4" transform="translate(126 211) rotate(-90)"/>
+<path d="M154,78 154,344" stroke="#7243B4" stroke-width="4"/>
+<path d="M-6 -6L7 0 -6 6Z" fill="#7243B4" transform="translate(154 211) rotate(90)"/>
+<path d="M448,456 448,428 M56,428 56,400 M448,400 448,372 M56,372 70,344 M70,78 98,78 M98,344 126,344 M126,78 154,78 M154,344 56,456" fill="none" stroke="#142F49" stroke-dasharray="6 4" stroke-width="3.5"/>
+<circle cx="56" cy="456" r="8" fill="#00765A" stroke="#FFF" stroke-width="3"/>
+<text x="217" y="152" fill="#4B647B" font-size="19" font-weight="400" text-anchor="start">Route length</text>
+<text x="215" y="202" fill="#142F49" font-size="43" font-weight="700" text-anchor="start">1,064.3 m</text>
+<text x="217" y="251" fill="#142F49" font-size="21" font-weight="400" text-anchor="start">8 survey passes</text>
+<text x="217" y="287" fill="#4B647B" font-size="21" font-weight="400" text-anchor="start">124.3 m in transit</text>
+</g>
+<circle cx="72" cy="524" r="7" fill="#00765A"/>
+<text x="91" y="531" fill="#142F49" font-size="19" font-weight="400" text-anchor="start">Start / finish</text>
+<path d="M259 524h36" stroke="#1A69AA" stroke-width="4"/>
+<text x="308" y="531" fill="#142F49" font-size="19" font-weight="400" text-anchor="start">Survey pass</text>
+<path d="M476 524h36" stroke="#7243B4" stroke-width="4"/>
+<text x="525" y="531" fill="#142F49" font-size="19" font-weight="400" text-anchor="start">Rotated pass</text>
+<path d="M695 524h38" stroke="#142F49" stroke-dasharray="6 4" stroke-width="3.5"/>
+<text x="745" y="531" fill="#142F49" font-size="19" font-weight="400" text-anchor="start">Transit and return</text>
+</g>
+</svg>

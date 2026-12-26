@@ -1,8 +1,17 @@
 # Trajectory Workbench
 
-A local Streamlit workbench for planning polygon surveys, analyzing XY
-trajectories and tracking moving targets. Try a built-in example or load your
-own data. All workspaces share an equal-scale plot and timestamp playback.
+Plan a survey, follow three targets through a crossing or simplify an XY track.
+This local Streamlit app includes examples, timestamp playback and CSV import
+and export. All maps use the same scale on both axes.
+
+[Run locally](#run-locally) · [Coverage](#coverage) · [Trajectory](#trajectory) · [Tracking](#tracking) · [Benchmarks](benchmarks/README.md)
+
+![Two routes on the same L-shaped site. Both cover the full area. Rotating the upper passes cuts the route from 1,220 m to 1,064.3 m.](docs/coverage.svg)
+
+**Where does the route save 155.7 m?** On this built-in example,
+rotating the passes in the upper arm saves 135.7 m of transit and 20 m of
+survey travel. Both routes return to the same start. The model assumes
+instant turns. [Check a turn radius](#check-a-turn-radius) to find conflicts.
 
 ## Run locally
 
@@ -35,10 +44,16 @@ events. **Diagnostics** adds input statistics, model details or route comparison
 
 ## Coverage
 
-Choose **L-shaped site**, check **Return to start** and press **Run**. Switch
-between **Local sweeps** and **Single angle** above the map. Both plans cover
-the whole site from the same start. Turning the sweep 90° in one arm reduces
-the route from 14 passes and 1,220 m to 8 passes and 1,064.3 m.
+To reproduce the comparison above, choose **L-shaped site** with the **Strip**
+footprint. Keep the width and spacing at 10 m and the minimum coverage at 98%.
+Select **Local**, enable **Reduce transit** and **Return to start**, then press
+**Run**. Switch between **Local sweeps** and **Single angle** above the map.
+Both reach 100% here.
+
+On [30 held-out sites with obstacles](benchmarks/README.md#reproduce-the-obstacle-comparisons),
+local sweeps shortened 23 routes at a 98% coverage target. The median saving
+across all 30 was 4.29%. Seven routes had more conflicts at a 3 m turn
+radius. Raising the target to 100% brought the median saving to zero.
 
 To draw a site, use **Edit area**. Drag a vertex or obstacle, click an edge
 to add a vertex, or draw a new boundary or obstacle. **Apply area** checks
@@ -151,6 +166,35 @@ edge. The comparison flags recordings that fall below the planned clearance.
   Comparisons provide one file per estimator.
 
 ## Tracking
+
+**Which target supplied each observation?** In **Three-target crossing**,
+choose **Complete tracker**, **Hungarian** and an 8 m gate. Keep the default
+simulation settings (seed 7). Two targets meet at the origin at 30 s.
+Both paths look continuous, yet the tracks exchange observations for one
+scan. The previous pairing returns at 30.5 s.
+
+![Two estimated tracks cross. At 30 s track 2 uses target 2 and track 5 uses target 1. The next scan restores the earlier pairing.](docs/crossing.svg)
+
+<details>
+<summary>Reproduce the assignment table in Python</summary>
+
+Run from the project root. The tracker receives anonymous measurements.
+Join the simulator labels afterwards to check each assignment. A missing
+label here means the track had no update on that scan.
+
+```python
+from algorithms.tracking import track_measurements
+from data.multi_target import generate_multi_target
+
+demo = generate_multi_target(seed=7)
+run = track_measurements(demo.measurements, demo.timestamps)
+states = run.tracks.merge(demo.labels, on="measurement_id", how="left")
+pair = states[states.track_id.isin(["track-2", "track-5"])]
+sources = pair.pivot(index="timestamp", columns="track_id", values="truth_target_id")
+print(sources.loc[29:31])
+```
+
+</details>
 
 **Complete tracker** predicts with Kalman CV, gates by distance and matches
 observations one-to-one with Hungarian or greedy assignment. Unmatched
